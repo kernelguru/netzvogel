@@ -552,6 +552,8 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             login(completionHandler: completionHandler)
         case "Status":
             getStatus(completionHandler: completionHandler)
+        case "NetzvogelDiagnostics":
+            completionHandler(netzvogelDiagnostics().joined(separator: "\n").data(using: .utf8))
         case "GetRoutes":
             getSelectRoutes(completionHandler: completionHandler)
         case let s where s.hasPrefix("Select-"):
@@ -1140,6 +1142,23 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         let urlString = adapter.login()
         let data = urlString.data(using: .utf8)
         completionHandler(data)
+    }
+
+    /// Netzvogel: Diagnose aus Sicht des Tunnels (Fehlerbehebung → Diagnose).
+    func netzvogelDiagnostics() -> [String] {
+        var lines = AppGroupResolver.diagnostics
+        lines.append("Log-Datei: \(Preferences.logFilePath() ?? "nicht verfügbar")")
+        guard let adapter = adapter else {
+            lines.append("✗ Go-Engine nicht gestartet (kein Adapter)")
+            return lines
+        }
+        lines.append("Engine-Status: \(adapter.clientState)")
+        if let details = adapter.client.getStatusDetails() {
+            lines.append("✓ Statusdaten: IP \(details.getIP().isEmpty ? "–" : details.getIP()), \(details.size()) Peers")
+        } else {
+            lines.append("✗ Go-Engine liefert keine Statusdaten")
+        }
+        return lines
     }
 
     func getStatus(completionHandler: (Data?) -> Void) {

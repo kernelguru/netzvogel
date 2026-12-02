@@ -5,12 +5,13 @@
 //  Created by Diego Romar on 03/12/25.
 //
 
+import Foundation
+
 struct GlobalConstants {
-    #if os(tvOS)
-    static let userPreferencesSuiteName = "group.afd1a4a8071f3880.1"
-    #else
-    static let userPreferencesSuiteName = "group.afd1a4a8071f3880.1"
-    #endif
+    /// App Group für App, Tunnel und Widget. Wird zur Laufzeit aus dem tatsächlichen
+    /// Signier-Profil ermittelt (siehe `AppGroupResolver`), weil Signier-Dienste wie
+    /// Feather App Groups umbenennen können.
+    static let userPreferencesSuiteName: String = AppGroupResolver.resolvedGroup
 
     static let keyForceRelayConnection = "isConnectionForceRelayed"
     static let keyLoginRequired = "netbird.loginRequired"
@@ -71,4 +72,89 @@ struct GlobalConstants {
     // Local notification identifiers
     static let notificationLoginRequired = "netbird.login.required"
     static let notificationMDMPolicyApplied = "netbird.mdm.policyApplied"
+}
+
+
+// MARK: - Netzvogel: App Group aus dem Signier-Profil ermitteln
+
+/// Ermittelt die App Group, auf die dieser Prozess wirklich zugreifen kann.
+///
+/// Reihenfolge der Kandidaten (für App und Tunnel identisch, damit beide dieselbe Gruppe wählen):
+/// 1. die bevorzugte Gruppe (`preferredGroup`)
+/// 2. die Gruppen aus dem Profil der Haupt-App (`embedded.mobileprovision`)
+/// 3. die Gruppen aus den Profilen der Extensions bzw. des eigenen Bundles
+/// 4. die ursprüngliche NetBird-Gruppe
+/// Gewählt wird der erste Kandidat, für den iOS einen Container liefert.
+enum AppGroupResolver {
+    static let preferredGroup = "group.afd1a4a8071f3880.1"
+    static let legacyGroup = "group.io.netbird.app"
+
+    static let resolvedGroup: String = {
+        accessibleGroups.first ?? preferredGroup
+    }()
+
+    /// Bundle-URL der Haupt-App, auch wenn dieser Code in einer Extension läuft.
+    static var mainAppBundleURL: URL {
+        let url = Bundle.main.bundleURL
+        if url.pathExtension == "appex" {
+            return url.deletingLastPathComponent().deletingLastPathComponent()
+        }
+        return url
+    }
+
+    static func entitlements(ofProfileAt url: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex) else { return nil }
+        let plistData = data.subdata(in: start.lowerBound..<end.upperBound)
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any] else { return nil }
+        return plist["Entitlements"] as? [String: Any]
+    }
+
+    /// Profile in fester Reihenfolge: Haupt-App, deren Extensions, eigenes Bundle.
+    static var profileURLs: [URL] {
+        var urls: [URL] = []
+        let app = mainAppBundleURL
+        urls.append(app.appendingPathComponent("embedded.mobileprovision"))
+        let plugins = app.appendingPathComponent("PlugIns")
+        if let items = try? FileManager.default.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil) {
+            for appex in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where appex.pathExtension == "appex" {
+                urls.append(appex.appendingPathComponent("embedded.mobileprovision"))
+            }
+        }
+        let own = Bundle.main.bundleURL.appendingPathComponent("embedded.mobileprovision")
+        if !urls.contains(own) { urls.append(own) }
+        return urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static var candidateGroups: [String] {
+        var groups = [preferredGroup]
+        for url in profileURLs {
+            let ents = entitlements(ofProfileAt: url) ?? [:]
+            for g in (ents["com.apple.security.application-groups"] as? [String]) ?? []
+            where !g.contains("*") && !groups.contains(g) {
+                groups.append(g)
+            }
+        }
+        if !groups.contains(legacyGroup) { groups.append(legacyGroup) }
+        return groups
+    }
+
+    static var accessibleGroups: [String] {
+        candidateGroups.filter {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil
+        }
+    }
+
+    /// Diagnosezeilen für die Fehlerbehebung.
+    static var diagnostics: [String] {
+        var lines: [String] = []
+        lines.append("Bundle-ID: \(Bundle.main.bundleIdentifier ?? "?")")
+        lines.append("Profile gefunden: \(profileURLs.count)")
+        let accessible = Set(accessibleGroups)
+        for g in candidateGroups {
+            lines.append("\(accessible.contains(g) ? "✓" : "✗") \(g)\(g == resolvedGroup ? "  ← verwendet" : "")")
+        }
+        return lines
+    }
 }

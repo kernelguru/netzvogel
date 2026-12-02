@@ -12,6 +12,10 @@ struct TroubleshootView: View {
     @State private var showShareSheet = false
     @State private var uploadKey = ""
     @State private var showCopiedAlert = false
+    @State private var diagnosticLines: [String] = []
+    @State private var loadingDiagnostics = false
+    @State private var exportItems: [Any] = []
+    @State private var showExportSheet = false
 
     private var remoteJobsLocked: Bool {
         viewModel.mdmRestrictions.mdm.remoteJobsAllowed
@@ -20,6 +24,42 @@ struct TroubleshootView: View {
 
     var body: some View {
         Form {
+            Section {
+                Button {
+                    loadDiagnostics()
+                } label: {
+                    if loadingDiagnostics {
+                        HStack(spacing: 10) { ProgressView(); Text("Diagnose läuft…") }
+                    } else {
+                        Label(diagnosticLines.isEmpty ? "Diagnose starten" : "Diagnose aktualisieren", systemImage: "stethoscope")
+                    }
+                }
+                .disabled(loadingDiagnostics)
+
+                if !diagnosticLines.isEmpty {
+                    Text(diagnosticLines.joined(separator: "\n"))
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(.vertical, 4)
+                    Button {
+                        UIPasteboard.general.string = diagnosticLines.joined(separator: "\n")
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    } label: {
+                        Label("Diagnose kopieren", systemImage: "doc.on.doc")
+                    }
+                }
+
+                Button {
+                    exportLogs()
+                } label: {
+                    Label("Logs exportieren", systemImage: "square.and.arrow.up")
+                }
+            } header: {
+                Text("Netzvogel")
+            } footer: {
+                Text("„Logs exportieren“ gibt App-Log, Go-Log und die Diagnose als Dateien über das Teilen-Menü weiter – sie bleiben auf deinem Gerät und werden nicht hochgeladen.")
+            }
+
             Section(header: Text("Logging")) {
                 Toggle("Trace logs", isOn: $viewModel.traceLogsEnabled)
                     .toggleStyle(SwitchToggleStyle(tint: .accentColor))
@@ -65,6 +105,9 @@ struct TroubleshootView: View {
         .sheet(isPresented: $showShareSheet) {
             ActivityView(items: [uploadKey])
         }
+        .sheet(isPresented: $showExportSheet) {
+            ActivityView(items: exportItems)
+        }
         .alert("Key copied", isPresented: $showCopiedAlert) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -72,6 +115,56 @@ struct TroubleshootView: View {
         }
         .onDisappear {
             viewModel.debugBundleUploadState = .idle
+        }
+    }
+
+    // MARK: - Netzvogel: Diagnose und Log-Export
+
+    private func loadDiagnostics() {
+        loadingDiagnostics = true
+        Task {
+            let lines = await viewModel.networkExtensionAdapter.netzvogelDiagnostics()
+            await MainActor.run {
+                diagnosticLines = lines
+                loadingDiagnostics = false
+            }
+        }
+    }
+
+    private func exportLogs() {
+        Task {
+            let lines = await viewModel.networkExtensionAdapter.netzvogelDiagnostics()
+            let fm = FileManager.default
+            let outDir = fm.temporaryDirectory.appendingPathComponent("netzvogel-logs", isDirectory: true)
+            try? fm.removeItem(at: outDir)
+            try? fm.createDirectory(at: outDir, withIntermediateDirectories: true)
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+
+            var items: [Any] = []
+            let diagURL = outDir.appendingPathComponent("netzvogel-diagnose-\(stamp).txt")
+            if (try? lines.joined(separator: "\n").write(to: diagURL, atomically: true, encoding: .utf8)) != nil {
+                items.append(diagURL)
+            }
+
+            // App-Log liegt im App-Group-Container, als Fallback in Documents.
+            var sources: [(URL, String)] = []
+            if let group = fm.containerURL(forSecurityApplicationGroupIdentifier: GlobalConstants.userPreferencesSuiteName) {
+                sources.append((group.appendingPathComponent("swift-log.log"), "netzvogel-app"))
+                sources.append((group.appendingPathComponent("logfile.log"), "netzvogel-go"))
+            }
+            if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+                sources.append((docs.appendingPathComponent("swift-log.log"), "netzvogel-app-documents"))
+            }
+            for (src, name) in sources where fm.fileExists(atPath: src.path) {
+                let dst = outDir.appendingPathComponent("\(name)-\(stamp).log")
+                if (try? fm.copyItem(at: src, to: dst)) != nil { items.append(dst) }
+            }
+
+            await MainActor.run {
+                diagnosticLines = lines
+                exportItems = items
+                showExportSheet = true
+            }
         }
     }
 

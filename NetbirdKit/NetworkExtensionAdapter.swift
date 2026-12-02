@@ -1729,6 +1729,7 @@ public class NetworkExtensionAdapter: ObservableObject {
         let defaultStatus = StatusDetails(ip: "", fqdn: "", managementStatus: .disconnected, peerInfo: [])
         
         guard let session = self.session else {
+            lastStatusResult = "✗ Keine VPN-Sitzung (Profil nicht gefunden?)"
             completion(defaultStatus)
             return
         }
@@ -1739,6 +1740,7 @@ public class NetworkExtensionAdapter: ObservableObject {
         case .connected, .connecting, .reasserting, .disconnecting:
             break
         default:
+            lastStatusResult = "✗ Abfrage übersprungen, Sitzungsstatus \(session.status.rawValue)"
             completion(defaultStatus)
             return
         }
@@ -1764,7 +1766,8 @@ public class NetworkExtensionAdapter: ObservableObject {
         }
         
         // Timeout after 10 seconds to reset fetching status to false
-        let timeoutWorkItem = DispatchWorkItem {
+        let timeoutWorkItem = DispatchWorkItem { [weak self] in
+            self?.lastStatusResult = "✗ Tunnel hat nach 10 s nicht geantwortet"
             AppLogger.shared.log("fetchData timed out")
             safeCompletion(defaultStatus)
         }
@@ -1778,14 +1781,19 @@ public class NetworkExtensionAdapter: ObservableObject {
                     timeoutWorkItem.cancel()
                     
                     guard let response = response else {
+                        self?.lastStatusResult = "✗ Tunnel hat leer geantwortet (keine Daten)"
                         safeCompletion(defaultStatus)
                         return
                     }
                     
                     do {
                         let decodedStatus = try self?.decoder.decode(StatusDetails.self, from: response)
+                        if let d = decodedStatus {
+                            self?.lastStatusResult = "✓ \(response.count) Bytes, IP \(d.ip.isEmpty ? "–" : d.ip), \(d.peerInfo.count) Peers"
+                        }
                         safeCompletion(decodedStatus ?? defaultStatus)
                     } catch {
+                        self?.lastStatusResult = "✗ Antwort nicht lesbar: \(error)"
                         AppLogger.shared.log("Failed to decode status details: \(error)")
                         safeCompletion(defaultStatus)
                     }
@@ -1888,6 +1896,62 @@ public class NetworkExtensionAdapter: ObservableObject {
     #endif
 
     /// Loads the manager matching this build flavor and returns its connection status.
+    // MARK: - Netzvogel: Diagnose
+
+    /// Ergebnis der letzten Statusabfrage an den Tunnel (für die Diagnose).
+    public var lastStatusResult = "noch keine Abfrage"
+
+    /// Sammelt Diagnosezeilen aus App und Tunnel.
+    func netzvogelDiagnostics() async -> [String] {
+        var lines: [String] = ["— App —"]
+        lines += AppGroupResolver.diagnostics
+        lines.append("Erwartete Tunnel-ID: \(extensionID)")
+        do {
+            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+            if managers.isEmpty { lines.append("✗ Kein VPN-Profil in iOS") }
+            for m in managers {
+                let pid = (m.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier ?? "?"
+                let match = m.localizedDescription == extensionName && pid == extensionID
+                lines.append("\(match ? "✓" : "✗") VPN-Profil „\(m.localizedDescription ?? "?")“ → \(pid), Status \(m.connection.status.rawValue)")
+            }
+        } catch {
+            lines.append("✗ VPN-Profile nicht ladbar: \(error.localizedDescription)")
+        }
+        lines.append("Sitzung: \(session.map { "vorhanden, Status \($0.status.rawValue)" } ?? "keine")")
+        lines.append("Letzte Statusabfrage: \(lastStatusResult)")
+        lines.append("")
+        lines.append("— Tunnel —")
+        guard let session = session else {
+            lines.append("✗ keine Sitzung, Tunnel nicht abfragbar")
+            return lines
+        }
+        let reply: String? = await withCheckedContinuation { cont in
+            var done = false
+            let lock = NSLock()
+            let finish: (String?) -> Void = { value in
+                lock.lock(); defer { lock.unlock() }
+                guard !done else { return }
+                done = true
+                cont.resume(returning: value)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) { finish(nil) }
+            do {
+                try session.sendProviderMessage(Data("NetzvogelDiagnostics".utf8)) { data in
+                    finish(data.flatMap { String(data: $0, encoding: .utf8) } ?? "")
+                }
+            } catch {
+                finish("✗ Senden fehlgeschlagen: \(error.localizedDescription)")
+            }
+        }
+        switch reply {
+        case nil: lines.append("✗ keine Antwort nach 5 s")
+        case let r? where r.isEmpty: lines.append("✗ leere Antwort")
+        case let r?: lines += r.components(separatedBy: "\n")
+        }
+        lines.append("(Status: 0 ungültig, 1 getrennt, 2 verbindet, 3 verbunden, 4 wiederverbinden, 5 trennt)")
+        return lines
+    }
+
     func getExtensionStatus(completion: @escaping (NEVPNStatus) -> Void) {
         Task {
             do {

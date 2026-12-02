@@ -89,12 +89,12 @@ public class NetworkExtensionAdapter: ObservableObject {
     var vpnManager: NETunnelProviderManager?
 
     #if os(tvOS)
-    var extensionID = "io.netbird.app.tv.extension"
-    var extensionName = "NetBird"
+    var extensionID = "\(Bundle.main.bundleIdentifier ?? "de.klemenz.netzvogel.tv").extension"
+    var extensionName = "Netzvogel"
     private let loginRetryState = LoginRetryState()
     #else
     var extensionID = "\(Bundle.main.bundleIdentifier ?? "io.netbird.app").NetbirdNetworkExtension"
-    var extensionName = "NetBird Network Extension"
+    var extensionName = "Netzvogel"
     #endif
 
     let decoder = PropertyListDecoder()
@@ -146,10 +146,12 @@ public class NetworkExtensionAdapter: ObservableObject {
     @MainActor
     func start() async {
         logger.info("start: ENTRY - beginning VPN start sequence")
+        ConnectTiming.begin("App: Verbinden angetippt")
         do {
             logger.info("start: calling configureManager()...")
             try await configureManager()
             logger.info("start: configureManager() completed, calling loginIfRequired()...")
+            ConnectTiming.mark("App: VPN-Profil geladen (configureManager)")
             #if os(iOS)
             // Restore the config file before login if it was deleted (e.g. after logout).
             // This must happen in the main app — not via IPC — because the extension
@@ -310,8 +312,10 @@ public class NetworkExtensionAdapter: ObservableObject {
         await initializeConfigFromApp()
         #endif
 
+        ConnectTiming.mark("App: Login-Prüfung beim Management-Server startet")
         let needsLogin = self.isLoginRequired()
         logger.info("loginIfRequired: isLoginRequired() returned \(needsLogin)")
+        ConnectTiming.mark("App: Login-Prüfung fertig (Login nötig: \(needsLogin))")
 
         if needsLogin {
             logger.info("loginIfRequired: login required, calling performLogin()")
@@ -1089,6 +1093,7 @@ public class NetworkExtensionAdapter: ObservableObject {
 
         logger.info("startVPNConnection: session exists, calling startVPNTunnel...")
         do {
+            ConnectTiming.mark("App: startVPNTunnel wird aufgerufen")
             try session.startVPNTunnel(options: options)
             logger.info("startVPNConnection: startVPNTunnel() returned successfully")
         } catch let error {

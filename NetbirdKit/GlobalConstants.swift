@@ -7,9 +7,9 @@
 
 struct GlobalConstants {
     #if os(tvOS)
-    static let userPreferencesSuiteName = "group.io.netbird.app.tv"
+    static let userPreferencesSuiteName = "group.afd1a4a8071f3880.1"
     #else
-    static let userPreferencesSuiteName = "group.io.netbird.app"
+    static let userPreferencesSuiteName = "group.afd1a4a8071f3880.1"
     #endif
 
     static let keyForceRelayConnection = "isConnectionForceRelayed"

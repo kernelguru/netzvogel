@@ -64,14 +64,14 @@ struct FirstLaunchView: View {
             if let range = result.range(of: "Change server") {
                 result[range].foregroundColor = .orange
                 result[range].font = .system(size: 17, weight: .semibold)
-                result[range].link = URL(string: "netbird://changeserver")
+                result[range].link = URL(string: "netzvogel://changeserver")
             }
             return result
         }()
 
         return Text(attributed)
             .environment(\.openURL, OpenURLAction { url in
-                if url.scheme == "netbird" {
+                if url.scheme == "netzvogel" {
                     hasCompletedOnboarding = true
                     onChangeServer()
                     return .handled

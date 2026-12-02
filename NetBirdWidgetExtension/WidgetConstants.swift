@@ -1,10 +1,10 @@
 import Foundation
 
 enum WidgetConstants {
-    static let appGroupSuite = "group.io.netbird.app"
-    static let deepLinkConnect = URL(string: "netbird://connect")
-    static let deepLinkDisconnect = URL(string: "netbird://disconnect")
-    static let deepLinkLogin = URL(string: "netbird://login")
+    static let appGroupSuite = "group.afd1a4a8071f3880.1"
+    static let deepLinkConnect = URL(string: "netzvogel://connect")
+    static let deepLinkDisconnect = URL(string: "netzvogel://disconnect")
+    static let deepLinkLogin = URL(string: "netzvogel://login")
 
     // UserDefaults keys (must match GlobalConstants in NetbirdKit)
     static let keyVPNStatus = "netbird.widget.vpnStatus"

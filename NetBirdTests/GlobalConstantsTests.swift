@@ -17,6 +17,6 @@ final class GlobalConstantsTests: XCTestCase {
     }
 
     func testUserPreferencesSuiteName() {
-        XCTAssertEqual(GlobalConstants.userPreferencesSuiteName, "group.io.netbird.app")
+        XCTAssertEqual(GlobalConstants.userPreferencesSuiteName, "group.afd1a4a8071f3880.1")
     }
 }

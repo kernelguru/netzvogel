@@ -225,6 +225,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // previous tunnel's settings with its utun, so what the engine pushes now must not
         // be skipped as a repeat of them, and nothing left over from the previous tunnel
         // may act on this one. The session identifies this tunnel's start reports.
+        ConnectTiming.begin("Extension: startTunnel")
         let settingsSession = tunnelManager.reset()
         armTunnelStartCompletion(completionHandler, settingsSession: settingsSession)
 
@@ -283,6 +284,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         if loginVerifiedByApp {
             AppLogger.shared.log("startTunnel: login already verified by the main app, skipping needsLogin check")
         }
+        if !loginVerifiedByApp { ConnectTiming.mark("Extension: eigene Login-Prüfung startet") }
         if !loginVerifiedByApp, adapter.needsLogin() {
             signalLoginRequired()
             // Clear any transitioning widget state so the login button appears immediately
@@ -356,6 +358,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
             }
         }
+        ConnectTiming.mark("Extension: Go-Engine wird gestartet")
         adapter.start(onConnectionChanged: { [weak self] state in
             self?.monitorQueue.async {
                 guard let self, self.reconnection.acceptsCallback(
@@ -424,6 +427,9 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         startCompletionLock.unlock()
 
         guard let handler = handler else { return .alreadyReported }
+        ConnectTiming.mark(error == nil
+            ? "Extension: Start an iOS gemeldet → App zeigt \"Verbunden\""
+            : "Extension: Start fehlgeschlagen: \(error!.localizedDescription)")
         if error != nil {
             tunnelManager.suspend(session: settingsSession)
         }

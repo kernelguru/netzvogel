@@ -1,0 +1,188 @@
+name: Netzvogel IPA
+
+# Baut unsignierte IPAs für iOS und tvOS. Signiert wird später auf dem Gerät
+# (Feather) bzw. beim Sideloading auf das Apple TV.
+#
+# - Jeder Push: IPAs als Actions-Artefakte
+# - Push auf main: zusätzlich Release "nightly" (wird jedes Mal ersetzt)
+# - Tag v*: eigenes Release mit den IPAs
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  XCODE_VERSION: '26.1.1'
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            scheme: NetBird
+            sdk: iphoneos
+            app: NetBird.app
+            ipa: Netzvogel-iOS.ipa
+            golib_flags: ''
+          - platform: tvOS
+            scheme: NetBird TV
+            sdk: appletvos
+            app: NetBird TV.app
+            ipa: Netzvogel-tvOS.ipa
+            golib_flags: '--tvos'
+
+    steps:
+      - name: Xcode auswählen
+        run: sudo xcode-select -s /Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: netbird-core Commit
+        id: core-sha
+        working-directory: netbird-core
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: NetBirdSDK aus dem Cache
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: NetBirdSDK.xcframework
+          key: netbirdsdk-${{ matrix.platform }}-${{ steps.core-sha.outputs.sha }}-${{ hashFiles('build-go-lib.sh') }}-xcode-${{ env.XCODE_VERSION }}
+
+      - name: netbird-core Tags holen
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        working-directory: netbird-core
+        run: |
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+            git fetch --unshallow --tags
+          else
+            git fetch --tags
+          fi
+
+      - name: Go einrichten
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: netbird-core/go.mod
+          cache-dependency-path: netbird-core/go.sum
+
+      - name: Go-Kern bauen (NetBirdSDK.xcframework)
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: ./build-go-lib.sh ${{ matrix.golib_flags }}
+
+      - name: Platzhalter GoogleService-Info.plist
+        # Das Projekt erwartet die Datei. Mit Platzhalterwerten überspringt die App
+        # Firebase beim Start (siehe configureFirebaseIfNeeded), es wird nichts gesendet.
+        run: |
+          cat > GoogleService-Info.plist << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>API_KEY</key><string>dummy</string>
+            <key>GCM_SENDER_ID</key><string>dummy</string>
+            <key>PLIST_VERSION</key><string>1</string>
+            <key>BUNDLE_ID</key><string>de.klemenz.netzvogel</string>
+            <key>PROJECT_ID</key><string>dummy</string>
+            <key>GOOGLE_APP_ID</key><string>dummy</string>
+            <key>IS_ANALYTICS_ENABLED</key><false/>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Swift-Pakete auflösen
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project NetBird.xcodeproj \
+            -scheme "${{ matrix.scheme }}" \
+            -derivedDataPath "$RUNNER_TEMP/dd"
+
+      - name: App bauen (unsigniert)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project NetBird.xcodeproj \
+            -scheme "${{ matrix.scheme }}" \
+            -sdk ${{ matrix.sdk }} \
+            -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: .*Netzvogel|BUILD (SUCCEEDED|FAILED)" || true
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: IPA packen
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-${{ matrix.sdk }}/${{ matrix.app }}"
+          test -d "$APP"
+          echo "Inhalt von PlugIns:"; ls "$APP/PlugIns" || { echo "Keine Extension eingebettet!"; exit 1; }
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/${{ matrix.ipa }}" Payload)
+          ls -lh "${{ matrix.ipa }}"
+
+      - name: Build-Log bei Fehler
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.platform }}
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: ignore
+
+      - name: Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.ipa }}
+          path: ${{ matrix.ipa }}
+
+  release:
+    name: Release
+    needs: build
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Nightly ersetzen
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete nightly --yes --cleanup-tag || true
+          gh release create nightly dist/*.ipa \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "Netzvogel nightly" \
+            --notes "Automatischer Build von main (${GITHUB_SHA::7})."
+
+      - name: Versions-Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/*.ipa \
+            --title "Netzvogel ${GITHUB_REF_NAME}" \
+            --generate-notes

@@ -1,3 +1,24 @@
+# Netzvogel
+
+Netzvogel ist ein Fork des [NetBird iOS/tvOS-Clients](https://github.com/netbirdio/ios-client)
+für die eigene Nutzung per Sideloading (Feather auf iOS).
+
+**Unterschiede zum Original (Stand: Basis)**
+- Name „Netzvogel“, Bundle-ID `de.klemenz.netzvogel`, URL-Schema `netzvogel://` – läuft parallel zur offiziellen App
+- App Group `group.afd1a4a8071f3880.1` (passend zum Signier-Profil) statt `group.io.netbird.app`
+- Zeitmessung des Verbindungsaufbaus: Log-Zeilen mit „⏱“ (Einstellungen → Fehlerbehebung → Logs teilen)
+- GitHub Actions baut unsignierte IPAs für iOS und tvOS (`.github/workflows/netzvogel.yml`)
+
+**App Group ändern** (bei neuem Zertifikat):
+```sh
+grep -rl group.afd1a4a8071f3880.1 --exclude-dir=netbird-core --exclude-dir=.git . \
+  | xargs sed -i '' 's/group.afd1a4a8071f3880.1/NEUE_GRUPPE/g'
+```
+
+Lizenz: GPL-3.0 wie das Original. NetBird ist eine Marke der NetBird GmbH; dieses Projekt ist nicht mit ihr verbunden.
+
+---
+
 <br/>
  <div align="center">
  <p align="center">

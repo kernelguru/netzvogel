@@ -320,7 +320,7 @@ struct NetBirdApp: App {
     #if os(iOS)
     /// Handles deep link URLs from the Home Screen widget.
     private func handleWidgetURL(_ url: URL, viewModel: ViewModel) {
-        guard url.scheme == "netbird" else { return }
+        guard url.scheme == "netzvogel" else { return }
         switch url.host {
         case "login":
             viewModel.connect()

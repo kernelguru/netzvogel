@@ -11,10 +11,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>io.netbird.app</string>
+			<string>de.klemenz.netzvogel</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>netbird</string>
+				<string>netzvogel</string>
 			</array>
 		</dict>
 	</array>

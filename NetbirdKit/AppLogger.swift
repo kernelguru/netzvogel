@@ -225,3 +225,30 @@ public class AppLogger {
         return nil
     }
 }
+
+// MARK: - Netzvogel: Verbindungsaufbau-Zeitmessung
+
+/// Misst die Phasen des Verbindungsaufbaus und schreibt sie mit dem Präfix "⏱" ins
+/// gemeinsame Log. App und Extension sind getrennte Prozesse und haben je einen eigenen
+/// Startpunkt; über die ISO-Zeitstempel im Log lassen sich beide Seiten zusammenlegen.
+public enum ConnectTiming {
+    private static let lock = NSLock()
+    private static var startedAt: Date?
+
+    /// Setzt den Startpunkt der Messung in diesem Prozess.
+    public static func begin(_ label: String, file: String = #file, line: Int = #line) {
+        lock.lock(); startedAt = Date(); lock.unlock()
+        AppLogger.shared.log("⏱ +0 ms \(label)", file: file, line: line)
+    }
+
+    /// Protokolliert eine Phase mit der seit `begin` vergangenen Zeit.
+    public static func mark(_ label: String, file: String = #file, line: Int = #line) {
+        lock.lock(); let start = startedAt; lock.unlock()
+        guard let start else {
+            AppLogger.shared.log("⏱ (ohne Start) \(label)", file: file, line: line)
+            return
+        }
+        let ms = Int(Date().timeIntervalSince(start) * 1000)
+        AppLogger.shared.log("⏱ +\(ms) ms \(label)", file: file, line: line)
+    }
+}

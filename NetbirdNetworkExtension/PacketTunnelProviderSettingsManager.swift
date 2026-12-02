@@ -275,7 +275,9 @@ class PacketTunnelProviderSettingsManager {
 
         let v4Count = settings.ipv4Settings?.includedRoutes?.count ?? 0
         let v6Count = settings.ipv6Settings?.includedRoutes?.count ?? 0
+        ConnectTiming.mark("Extension: Tunnel-Einstellungen werden gesetzt (\(v4Count) IPv4-Routen)")
         provider.setTunnelNetworkSettings(settings) { [weak self] error in
+            ConnectTiming.mark("Extension: Tunnel-Einstellungen gesetzt\(error.map { " – Fehler: \($0.localizedDescription)" } ?? "")")
             guard let self else { return }
             let outcome: ApplyOutcome
             if let error {

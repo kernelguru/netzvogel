@@ -25,6 +25,8 @@ class PacketTunnelProviderSettingsManager {
     private var ipv4Routes: [NEIPv4Route]?
     private var ipv6Routes: [NEIPv6Route]?
     private var dnsSettings: NEDNSSettings?
+    /// Netzvogel: Domains, die NetBird selbst auflöst (für Split-DNS ohne Exit Node).
+    private var netbirdDNSDomains: [String] = []
     private var needFallbackNS: Bool = false
     private var containsDefaultRoute: Bool = false
 
@@ -154,6 +156,16 @@ class PacketTunnelProviderSettingsManager {
         // with an active VPN tunnel.
         dnsSettings.matchDomains = [""]
 
+        // Netzvogel: Ohne Exit Node nur die NetBird-Domains über den Tunnel auflösen
+        // (siehe effectiveDNSSettingsLocked). Die Weiterleitung der übrigen Anfragen an
+        // 9.9.9.9/1.1.1.1 aus dem Tunnel heraus lief in Tests komplett in Timeouts.
+        var nbDomains: [String] = []
+        for domain in config.domains where !domain.disabled {
+            var d = domain.domain
+            if d.hasSuffix(".") { d.removeLast() }
+            if !d.isEmpty && !nbDomains.contains(d) { nbDomains.append(d) }
+        }
+
         var searchDomains: [String] = []
         for domain in config.domains {
             if !domain.disabled && !domain.matchOnly {
@@ -166,6 +178,7 @@ class PacketTunnelProviderSettingsManager {
 
         stateLock.lock()
         self.dnsSettings = dnsSettings
+        self.netbirdDNSDomains = nbDomains
         stateLock.unlock()
         updateTunnel()
     }
@@ -370,7 +383,7 @@ class PacketTunnelProviderSettingsManager {
         } ?? "nil"
         let v6 = (ipv6Routes ?? []).map { "\($0.destinationAddress)/\($0.destinationNetworkPrefixLength)" }.sorted().joined(separator: ",")
         var dns = ""
-        if let dnsSettings {
+        if let dnsSettings = effectiveDNSSettingsLocked() {
             dns = dnsSettings.servers.joined(separator: ",")
                 + "|" + (dnsSettings.searchDomains ?? []).joined(separator: ",")
                 + "|" + (dnsSettings.matchDomains ?? []).joined(separator: ",")
@@ -383,6 +396,18 @@ class PacketTunnelProviderSettingsManager {
             "v6=\(v6)",
             "dns=\(dns)",
         ].joined(separator: ";")
+    }
+
+    /// Netzvogel: Split-DNS. Mit Exit Node (Default-Route) läuft weiterhin alles über den
+    /// Tunnel wie im Original; sonst nur die NetBird-Domains, der Rest geht an das
+    /// normale DNS des Geräts. Caller holds `stateLock`.
+    private func effectiveDNSSettingsLocked() -> NEDNSSettings? {
+        guard let base = dnsSettings else { return nil }
+        if containsDefaultRoute || netbirdDNSDomains.isEmpty { return base }
+        let split = NEDNSSettings(servers: base.servers)
+        split.searchDomains = base.searchDomains
+        split.matchDomains = netbirdDNSDomains
+        return split
     }
 
     /// Builds the settings from the current inputs. Caller holds `stateLock`.
@@ -433,8 +458,8 @@ class PacketTunnelProviderSettingsManager {
                 
                 tunnelNetworkSettings.mtu = 1280
                 
-                if self.dnsSettings != nil {
-                    tunnelNetworkSettings.dnsSettings = self.dnsSettings
+                if let effective = effectiveDNSSettingsLocked() {
+                    tunnelNetworkSettings.dnsSettings = effective
                 }
                 
                 return tunnelNetworkSettings

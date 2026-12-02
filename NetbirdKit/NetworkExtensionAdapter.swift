@@ -1902,8 +1902,21 @@ public class NetworkExtensionAdapter: ObservableObject {
     public var lastIPCPath = "noch keine Nachricht"
 
     /// Wie `sendProviderMessage`, weicht aber auf `FileIPC` aus, wenn iOS keine Antwort liefert.
+    /// Wird gesetzt, sobald iOS leer und der Datei-Kanal mit Daten geantwortet hat.
+    /// Danach geht jede Nachricht direkt über die Datei (bis zum nächsten App-Start).
+    static var iosIPCBroken = false
+
     func netzvogelSend(_ session: NETunnelProviderSession, _ data: Data,
                        responseHandler: ((Data?) -> Void)? = nil) throws {
+        #if os(iOS)
+        if Self.iosIPCBroken {
+            FileIPC.send(data) { [weak self] fileResponse in
+                self?.lastIPCPath = fileResponse != nil ? "über App-Group-Datei (iOS-Weg übersprungen)" : "keine Antwort über Datei"
+                responseHandler?(fileResponse)
+            }
+            return
+        }
+        #endif
         try session.sendProviderMessage(data) { [weak self] response in
             if let response = response, !response.isEmpty {
                 self?.lastIPCPath = "direkt (iOS)"
@@ -1912,6 +1925,10 @@ public class NetworkExtensionAdapter: ObservableObject {
             }
             #if os(iOS)
             FileIPC.send(data) { fileResponse in
+                if fileResponse != nil && !Self.iosIPCBroken {
+                    Self.iosIPCBroken = true
+                    AppLogger.shared.log("IPC: iOS-Nachrichten kommen leer zurück, nutze ab jetzt nur den Datei-Kanal")
+                }
                 self?.lastIPCPath = fileResponse != nil ? "über App-Group-Datei" : "keine Antwort (weder iOS noch Datei)"
                 responseHandler?(fileResponse ?? response)
             }

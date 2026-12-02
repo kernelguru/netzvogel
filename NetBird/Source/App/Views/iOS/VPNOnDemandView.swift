@@ -15,6 +15,7 @@ struct VPNOnDemandView: View {
     @State private var currentSSID: String?
     @State private var showAddNetworkField = false
     @State private var newNetworkName = ""
+    @State private var newDomain = ""
 
     private let wifiOptions = WiFiOnDemandPolicy.allCases
     private let cellularOptions = CellularOnDemandPolicy.allCases
@@ -48,6 +49,10 @@ struct VPNOnDemandView: View {
             }
 
             if viewModel.connectOnDemand {
+                domainSection
+            }
+
+            if viewModel.connectOnDemand && !viewModel.onDemandDomainMode {
                 Section {
                     HStack {
                         Image(systemName: "wifi")
@@ -108,6 +113,65 @@ struct VPNOnDemandView: View {
             viewModel.refreshMDMRestrictions()
             fetchCurrentSSID()
         }
+    }
+
+    // MARK: - Netzvogel: VPN bei Bedarf per Domain
+
+    @ViewBuilder
+    private var domainSection: some View {
+        Section {
+            Toggle(isOn: $viewModel.onDemandDomainMode) {
+                Label("Nur für bestimmte Domains", systemImage: "globe.badge.chevron.backward")
+            }
+            .tint(.accentColor)
+            .onChange(of: viewModel.onDemandDomainMode) { _ in
+                viewModel.saveOnDemandSettings()
+            }
+
+            if viewModel.onDemandDomainMode {
+                ForEach(viewModel.onDemandDomains, id: \.self) { domain in
+                    HStack {
+                        Image(systemName: "network")
+                            .foregroundColor(.accentColor)
+                        Text(domain)
+                            .font(.system(.body, design: .monospaced))
+                            .foregroundColor(Color("TextPrimary"))
+                        Spacer()
+                        Button {
+                            viewModel.removeOnDemandDomain(domain)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(Color("TextSecondary"))
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+
+                HStack {
+                    TextField("z. B. home.lan oder nas.klemenz.me", text: $newDomain)
+                        .autocapitalization(.none)
+                        .disableAutocorrection(true)
+                        .keyboardType(.URL)
+                        .onSubmit(addDomain)
+                    Button("Hinzufügen", action: addDomain)
+                        .disabled(newDomain.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        } header: {
+            Text("Heimnetz-Domains")
+        } footer: {
+            if viewModel.onDemandDomainMode {
+                Text("Netzvogel verbindet automatisch, sobald eine App eine dieser Domains (inkl. Subdomains) aufruft und sie ohne VPN nicht erreichbar ist. Zu Hause, wo sie direkt aufgelöst werden, bleibt das VPN aus. Die WLAN- und Mobilfunk-Regeln sind in diesem Modus abgeschaltet.")
+            } else {
+                Text("Statt nach Netzwerk kann Netzvogel auch nur dann verbinden, wenn eine deiner Heimnetz-Domains aufgerufen wird.")
+            }
+        }
+        .mdmLocked(onDemandLocked)
+    }
+
+    private func addDomain() {
+        viewModel.addOnDemandDomain(newDomain)
+        newDomain = ""
     }
 
     /// All non-current SSIDs to display: known + manually added, deduplicated.

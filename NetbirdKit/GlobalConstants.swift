@@ -20,6 +20,10 @@ struct GlobalConstants {
     static let keyOnDemandWiFiPolicy = "netbird.onDemand.wifiPolicy"
     static let keyOnDemandCellularPolicy = "netbird.onDemand.cellularPolicy"
     static let keyOnDemandWiFiNetworks = "netbird.onDemand.wifiNetworks"
+    /// Netzvogel: VPN bei Bedarf nur für bestimmte Domains (statt WLAN/Mobilfunk-Regeln).
+    static let keyOnDemandDomainMode = "netzvogel.onDemand.domainMode"
+    /// Netzvogel: Domains, deren Aufruf den Tunnel startet (z. B. "home.lan", "jellyfin.klemenz.me").
+    static let keyOnDemandDomains = "netzvogel.onDemand.domains"
     static let keyKnownSSIDs = "netbird.knownSSIDs"
 
     // Widget shared state keys

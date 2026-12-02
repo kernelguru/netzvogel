@@ -147,6 +147,9 @@ class ViewModel: ObservableObject {
     @Published var onDemandWiFiPolicy: WiFiOnDemandPolicy = .always
     @Published var onDemandCellularPolicy: CellularOnDemandPolicy = .always
     @Published var onDemandWiFiNetworks: [String] = []
+    /// Netzvogel: VPN bei Bedarf per Domain
+    @Published var onDemandDomainMode = false
+    @Published var onDemandDomains: [String] = []
     @Published var knownSSIDs: [String] = []
     @Published var showRosenpassChangedAlert = false
     /// MDM enforcement snapshot rendered by the Go layer. `.empty` means no
@@ -387,6 +390,8 @@ class ViewModel: ObservableObject {
     /// Checks whether On Demand rules would allow a connection on the current network interface.
     /// Uses NWPathMonitor snapshot and current SSID to evaluate against saved policies.
     private func onDemandRulesAllowConnect() -> Bool {
+        // Netzvogel: Im Domain-Modus gibt es keine Trennen-Regeln, manuelles Verbinden geht immer.
+        if onDemandDomainMode && !onDemandDomains.isEmpty { return true }
         let path = networkMonitor.currentPath
 
         // Determine which interface is active
@@ -428,6 +433,8 @@ class ViewModel: ObservableObject {
     /// after a manual disconnect. Unlike onDemandRulesAllowConnect(), this excludes .doNothing
     /// and only evaluates the currently active interface.
     private func onDemandWillReconnect() -> Bool {
+        // Netzvogel: Im Domain-Modus verbindet iOS erst beim nächsten Aufruf einer Domain wieder.
+        if onDemandDomainMode && !onDemandDomains.isEmpty { return false }
         let path = networkMonitor.currentPath
 
         let isOnWiFi = path.usesInterfaceType(.wifi)
@@ -1281,6 +1288,8 @@ class ViewModel: ObservableObject {
         self.onDemandCellularPolicy = CellularOnDemandPolicy(rawValue: cellularRaw) ?? .always
         self.onDemandWiFiNetworks = userDefaults?.stringArray(forKey: GlobalConstants.keyOnDemandWiFiNetworks) ?? []
         self.knownSSIDs = userDefaults?.stringArray(forKey: GlobalConstants.keyKnownSSIDs) ?? []
+        self.onDemandDomainMode = userDefaults?.bool(forKey: GlobalConstants.keyOnDemandDomainMode) ?? false
+        self.onDemandDomains = userDefaults?.stringArray(forKey: GlobalConstants.keyOnDemandDomains) ?? []
     }
 
     func saveOnDemandSettings() {
@@ -1288,6 +1297,8 @@ class ViewModel: ObservableObject {
         userDefaults?.set(onDemandWiFiPolicy.rawValue, forKey: GlobalConstants.keyOnDemandWiFiPolicy)
         userDefaults?.set(onDemandCellularPolicy.rawValue, forKey: GlobalConstants.keyOnDemandCellularPolicy)
         userDefaults?.set(onDemandWiFiNetworks, forKey: GlobalConstants.keyOnDemandWiFiNetworks)
+        userDefaults?.set(onDemandDomainMode, forKey: GlobalConstants.keyOnDemandDomainMode)
+        userDefaults?.set(onDemandDomains, forKey: GlobalConstants.keyOnDemandDomains)
 
         if connectOnDemand {
             networkExtensionAdapter.applyOnDemandRules(
@@ -1296,6 +1307,22 @@ class ViewModel: ObservableObject {
                 wifiNetworks: onDemandWiFiNetworks
             )
         }
+    }
+
+    /// Netzvogel: Domain für VPN bei Bedarf hinzufügen. Akzeptiert auch "*.home.lan" und URLs.
+    func addOnDemandDomain(_ input: String) {
+        var d = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let url = URL(string: d), let host = url.host, d.contains("://") { d = host }
+        if d.hasPrefix("*.") { d.removeFirst(2) }
+        while d.hasSuffix(".") { d.removeLast() }
+        guard !d.isEmpty, !d.contains(" "), !onDemandDomains.contains(d) else { return }
+        onDemandDomains.append(d)
+        saveOnDemandSettings()
+    }
+
+    func removeOnDemandDomain(_ domain: String) {
+        onDemandDomains.removeAll { $0 == domain }
+        saveOnDemandSettings()
     }
 
     func addOnDemandWiFiNetwork(_ ssid: String) {

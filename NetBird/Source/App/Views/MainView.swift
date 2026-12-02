@@ -165,45 +165,11 @@ struct iOSMainView: View {
 
     private var mainContent: some View {
         ZStack {
-            TabView(selection: $selectedTab) {
-                NavigationView {
-                    iOSConnectionView()
-                }
-                .navigationViewStyle(StackNavigationViewStyle())
-                .tabItem {
-                    Label("Connection", systemImage: "network")
-                }
-                .tag(0)
-
-                NavigationView {
-                    iOSPeersView()
-                }
-                .navigationViewStyle(StackNavigationViewStyle())
-                .tabItem {
-                    Label("Peers", systemImage: "person.3.fill")
-                }
-                .tag(1)
-
-                if !viewModel.mdmRestrictions.features.disableNetworks {
-                    NavigationView {
-                        iOSNetworksView()
-                    }
-                    .navigationViewStyle(StackNavigationViewStyle())
-                    .tabItem {
-                        Label("Resources", systemImage: "globe")
-                    }
-                    .tag(2)
-                }
-
-                NavigationView {
-                    iOSSettingsView()
-                }
-                .navigationViewStyle(StackNavigationViewStyle())
-                .tabItem {
-                    Label("Settings", systemImage: "gear")
-                }
-                .tag(3)
+            // Netzvogel: eine Startseite statt Tab-Leiste (Einstellungen über das Zahnrad).
+            NavigationView {
+                NetzvogelHomeView()
             }
+            .navigationViewStyle(StackNavigationViewStyle())
             .onChange(of: viewModel.navigateToServerView) { newValue in
                 if newValue {
                     selectedTab = 0

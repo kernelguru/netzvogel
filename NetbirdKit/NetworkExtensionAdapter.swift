@@ -1346,6 +1346,22 @@ public class NetworkExtensionAdapter: ObservableObject {
         rule.interfaceTypeMatch = .any
         return [rule]
         #else
+        // Netzvogel: Domain-Modus. iOS startet den Tunnel, sobald eine App eine dieser
+        // Domains aufruft und sie ohne VPN nicht auflösbar ist (connectIfNeeded).
+        // Die WLAN/Mobilfunk-Regeln entfallen in diesem Modus: eine vorangestellte
+        // Regel für alle Netze würde sie ohnehin verdecken.
+        let defaults = UserDefaults(suiteName: GlobalConstants.userPreferencesSuiteName)
+        let domains = (defaults?.stringArray(forKey: GlobalConstants.keyOnDemandDomains) ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+        if defaults?.bool(forKey: GlobalConstants.keyOnDemandDomainMode) == true, !domains.isEmpty {
+            let evaluate = NEEvaluateConnectionRule(matchDomains: domains, andAction: .connectIfNeeded)
+            let rule = NEOnDemandRuleEvaluateConnection()
+            rule.connectionRules = [evaluate]
+            rule.interfaceTypeMatch = .any
+            return [rule]
+        }
+
         var rules: [NEOnDemandRule] = []
 
         // Wi-Fi rules
@@ -1903,8 +1919,13 @@ public class NetworkExtensionAdapter: ObservableObject {
 
     /// Wie `sendProviderMessage`, weicht aber auf `FileIPC` aus, wenn iOS keine Antwort liefert.
     /// Wird gesetzt, sobald iOS leer und der Datei-Kanal mit Daten geantwortet hat.
-    /// Danach geht jede Nachricht direkt über die Datei (bis zum nächsten App-Start).
-    static var iosIPCBroken = false
+    /// Danach geht jede Nachricht direkt über die Datei. Dauerhaft gespeichert, damit schon
+    /// die erste Nachricht nach einem App-Start den richtigen Weg nimmt. Die Diagnose prüft
+    /// den iOS-Weg weiterhin und setzt den Wert zurück, sobald er wieder funktioniert.
+    static var iosIPCBroken: Bool {
+        get { UserDefaults.standard.bool(forKey: "netzvogel.iosIPCBroken") }
+        set { UserDefaults.standard.set(newValue, forKey: "netzvogel.iosIPCBroken") }
+    }
 
     func netzvogelSend(_ session: NETunnelProviderSession, _ data: Data,
                        responseHandler: ((Data?) -> Void)? = nil) throws {
@@ -1989,6 +2010,7 @@ public class NetworkExtensionAdapter: ObservableObject {
         case nil: lines.append("✗ iOS-Nachricht: keine Antwort nach 5 s")
         case let r? where r.isEmpty: lines.append("✗ iOS-Nachricht: leere Antwort")
         case let r?:
+            Self.iosIPCBroken = false
             lines.append("✓ iOS-Nachricht kommt an")
             lines += r.components(separatedBy: "\n")
         }
@@ -2005,6 +2027,7 @@ public class NetworkExtensionAdapter: ObservableObject {
             lines.append("✗ Datei-Kanal: keine Antwort nach 5 s")
         }
         lines.append("Letzter Versand: \(lastIPCPath)")
+        lines.append("iOS-Weg wird übersprungen: \(Self.iosIPCBroken ? "ja" : "nein")")
         #endif
         lines.append("(Status: 0 ungültig, 1 getrennt, 2 verbindet, 3 verbunden, 4 wiederverbinden, 5 trennt)")
         return lines

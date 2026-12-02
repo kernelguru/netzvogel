@@ -4,7 +4,7 @@ name: Netzvogel IPA
 # (Feather) bzw. beim Sideloading auf das Apple TV.
 #
 # - Jeder Push: IPAs als Actions-Artefakte
-# - Push auf main: zusätzlich Release "nightly" (wird jedes Mal ersetzt)
+# - Push auf main: jede IPA landet direkt nach ihrem Build im Release "nightly"
 # - Tag v*: eigenes Release mit den IPAs
 
 on:
@@ -15,7 +15,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # main nie abbrechen (sonst fehlt eine IPA im Nightly), Branches schon
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: write
@@ -161,10 +162,29 @@ jobs:
           name: ${{ matrix.ipa }}
           path: ${{ matrix.ipa }}
 
+      # Jede Plattform lädt ihre IPA selbst ins Nightly-Release, sobald sie fertig ist –
+      # iOS muss nicht auf den langsameren tvOS-Build warten.
+      - name: Nightly-Release aktualisieren
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GH_REPO/releases/tags/nightly" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            # Beide Jobs können gleichzeitig hier landen; der zweite scheitert harmlos.
+            gh release create nightly --target "$GITHUB_SHA" --prerelease \
+              --title "Netzvogel nightly" --notes "Automatischer Build von main." || true
+          fi
+          gh release upload nightly "${{ matrix.ipa }}" --clobber
+          gh release edit nightly --notes "Automatischer Build von main (${GITHUB_SHA::7}), $(date -u '+%Y-%m-%d %H:%M') UTC."
+
   release:
-    name: Release
+    name: Versions-Release
     needs: build
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -172,21 +192,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Nightly ersetzen
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release delete nightly --yes --cleanup-tag || true
-          gh release create nightly dist/*.ipa \
-            --target "${{ github.sha }}" \
-            --prerelease \
-            --title "Netzvogel nightly" \
-            --notes "Automatischer Build von main (${GITHUB_SHA::7})."
-
       - name: Versions-Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

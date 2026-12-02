@@ -158,3 +158,141 @@ enum AppGroupResolver {
         return lines
     }
 }
+
+// MARK: - Netzvogel: Nachrichten App ↔ Tunnel über den App-Group-Ordner
+
+/// Ersatzweg für `sendProviderMessage`/`handleAppMessage`.
+///
+/// Bei per Feather signierten Builds kommen die iOS-Nachrichten zwischen App und Tunnel
+/// leer zurück. Dieser Kanal legt Anfrage und Antwort als Dateien im gemeinsamen
+/// App-Group-Ordner ab und weckt den Tunnel per Darwin-Benachrichtigung.
+///
+/// Dateien in `<AppGroup>/netzvogel-ipc/`:
+/// - `<id>.req`  Anfrage (Rohdaten der Nachricht)
+/// - `<id>.resp` Antwort: 1 Byte Kennung (0 = keine Daten, 1 = Daten folgen) + Daten
+enum FileIPC {
+    static let notificationName = "de.klemenz.netzvogel.ipc.request"
+    static let pollInterval: TimeInterval = 0.1
+
+    static var directory: URL? {
+        guard let base = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: GlobalConstants.userPreferencesSuiteName) else { return nil }
+        let dir = base.appendingPathComponent("netzvogel-ipc", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    // MARK: App-Seite
+
+    /// Schickt eine Nachricht an den Tunnel und wartet bis `timeout` auf die Antwort.
+    /// `completion` bekommt `nil`, wenn keine Antwort kam oder der Tunnel `nil` geliefert hat.
+    static func send(_ message: Data, timeout: TimeInterval = 4, completion: @escaping (Data?) -> Void) {
+        guard let dir = directory else { completion(nil); return }
+        let id = UUID().uuidString
+        let req = dir.appendingPathComponent("\(id).req")
+        let resp = dir.appendingPathComponent("\(id).resp")
+        do {
+            try message.write(to: req, options: .atomic)
+        } catch {
+            AppLogger.shared.log("FileIPC: Anfrage nicht schreibbar: \(error.localizedDescription)")
+            completion(nil)
+            return
+        }
+        postWakeUp()
+
+        let deadline = Date().addingTimeInterval(timeout)
+        func poll() {
+            if let data = try? Data(contentsOf: resp) {
+                try? FileManager.default.removeItem(at: resp)
+                completion(decodeResponse(data))
+                return
+            }
+            if Date() >= deadline {
+                // Nicht abgeholte Anfrage entfernen, damit sie nicht später noch ausgeführt wird.
+                try? FileManager.default.removeItem(at: req)
+                completion(nil)
+                return
+            }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + pollInterval, execute: poll)
+        }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + pollInterval, execute: poll)
+    }
+
+    static func postWakeUp() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName(notificationName as CFString), nil, nil, true)
+    }
+
+    // MARK: Tunnel-Seite
+
+    private static let queue = DispatchQueue(label: "de.klemenz.netzvogel.fileipc")
+    private static var handler: ((Data, @escaping (Data?) -> Void) -> Void)?
+    private static var timer: DispatchSourceTimer?
+    private static var observing = false
+
+    /// Startet die Verarbeitung im Tunnel. Mehrfacher Aufruf ersetzt nur den Handler.
+    static func startServer(handler newHandler: @escaping (Data, @escaping (Data?) -> Void) -> Void) {
+        queue.async {
+            handler = newHandler
+            if !observing {
+                observing = true
+                CFNotificationCenterAddObserver(
+                    CFNotificationCenterGetDarwinNotifyCenter(), nil,
+                    { _, _, _, _, _ in FileIPC.processPending() },
+                    notificationName as CFString, nil, .deliverImmediately)
+            }
+            if timer == nil {
+                // Sicherheitsnetz, falls eine Benachrichtigung verloren geht.
+                let t = DispatchSource.makeTimerSource(queue: queue)
+                t.schedule(deadline: .now() + 1, repeating: 1)
+                t.setEventHandler { processPendingOnQueue() }
+                t.resume()
+                timer = t
+            }
+            AppLogger.shared.log("FileIPC: Tunnel nimmt Nachrichten über den App-Group-Ordner an")
+            processPendingOnQueue()
+        }
+    }
+
+    static func processPending() {
+        queue.async { processPendingOnQueue() }
+    }
+
+    private static func processPendingOnQueue() {
+        guard let handler = handler, let dir = directory else { return }
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        let now = Date()
+        for url in items {
+            let name = url.lastPathComponent
+            if name.hasSuffix(".req") {
+                // Umbenennen statt lesen+löschen, damit keine Anfrage doppelt läuft.
+                let work = url.deletingPathExtension().appendingPathExtension("work")
+                guard (try? fm.moveItem(at: url, to: work)) != nil,
+                      let data = try? Data(contentsOf: work) else { continue }
+                try? fm.removeItem(at: work)
+                let resp = url.deletingPathExtension().appendingPathExtension("resp")
+                handler(data) { reply in
+                    try? encodeResponse(reply).write(to: resp, options: .atomic)
+                }
+            } else if name.hasSuffix(".resp") || name.hasSuffix(".work") {
+                // Verwaiste Dateien nach 30 s aufräumen.
+                let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? now
+                if now.timeIntervalSince(modified) > 30 { try? fm.removeItem(at: url) }
+            }
+        }
+    }
+
+    // MARK: Kodierung
+
+    static func encodeResponse(_ data: Data?) -> Data {
+        guard let data = data else { return Data([0]) }
+        return Data([1]) + data
+    }
+
+    static func decodeResponse(_ data: Data) -> Data? {
+        guard let first = data.first, first == 1 else { return nil }
+        return data.dropFirst()
+    }
+}

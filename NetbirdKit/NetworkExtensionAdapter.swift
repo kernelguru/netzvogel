@@ -434,7 +434,7 @@ public class NetworkExtensionAdapter: ObservableObject {
 
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             do {
-                try session.sendProviderMessage(messageData) { [weak self] response in
+                try self.netzvogelSend(session, messageData) { [weak self] response in
                     let success = response.flatMap { String(data: $0, encoding: .utf8) } == "true"
                     self?.logger.info("sendManagementURLToExtensionAsync: result = \(success)")
                     continuation.resume()
@@ -733,7 +733,7 @@ public class NetworkExtensionAdapter: ObservableObject {
                     if let url = Preferences.loadManagementURL() {
                         let messageString = "SetManagementURL:\(url)"
                         if let data = messageString.data(using: .utf8) {
-                            try? self.session?.sendProviderMessage(data) { _ in }
+                            if let s = self.session { try? self.netzvogelSend(s, data) { _ in } }
                         }
                     }
                 }
@@ -1437,7 +1437,7 @@ public class NetworkExtensionAdapter: ObservableObject {
 
             if let messageData = messageString.data(using: .utf8) {
                 // Send the message to the network extension
-                try session.sendProviderMessage(messageData) { response in
+                try self.netzvogelSend(session, messageData) { response in
                     guard let response = response else {
                         self.logger.error("login: No response from extension")
                         completion(nil)
@@ -1488,7 +1488,7 @@ public class NetworkExtensionAdapter: ObservableObject {
         }
 
         do {
-            try session.sendProviderMessage(messageData) { response in
+            try self.netzvogelSend(session, messageData) { response in
                 if let response = response {
                     do {
                         let diagnostic = try self.decoder.decode(LoginDiagnostics.self, from: response)
@@ -1586,7 +1586,7 @@ public class NetworkExtensionAdapter: ObservableObject {
             return false
         }
         do {
-            try session.sendProviderMessage(messageData) { _ in }
+            try self.netzvogelSend(session, messageData) { _ in }
             return true
         } catch {
             logger.error("enableTraceLogs: \(error.localizedDescription)")
@@ -1667,7 +1667,7 @@ public class NetworkExtensionAdapter: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.routeRequestTimeout, execute: timeoutWorkItem)
 
         do {
-            try session.sendProviderMessage(messageData) { response in
+            try self.netzvogelSend(session, messageData) { response in
                 timeoutWorkItem.cancel()
                 guard decodeResponse else {
                     deliverOnce(.success(acknowledgement))
@@ -1703,7 +1703,7 @@ public class NetworkExtensionAdapter: ObservableObject {
             return
         }
         do {
-            try session.sendProviderMessage(messageData) { response in
+            try self.netzvogelSend(session, messageData) { response in
                 guard let data = response, let text = String(data: data, encoding: .utf8) else {
                     completion(.failure(NSError(domain: "NetBird", code: -3, userInfo: [NSLocalizedDescriptionKey: "No response from extension"])))
                     return
@@ -1777,7 +1777,7 @@ public class NetworkExtensionAdapter: ObservableObject {
         
         if let messageData = messageString.data(using: .utf8) {
             do {
-                try session.sendProviderMessage(messageData) { [weak self] response in
+                try self.netzvogelSend(session, messageData) { [weak self] response in
                     timeoutWorkItem.cancel()
                     
                     guard let response = response else {
@@ -1843,7 +1843,7 @@ public class NetworkExtensionAdapter: ObservableObject {
         }
 
         do {
-            try session.sendProviderMessage(messageData) { response in
+            try self.netzvogelSend(session, messageData) { response in
                 if let response = response,
                    let responseString = String(data: response, encoding: .utf8),
                    responseString == "true" {
@@ -1877,7 +1877,7 @@ public class NetworkExtensionAdapter: ObservableObject {
         }
 
         do {
-            try session.sendProviderMessage(messageData) { response in
+            try self.netzvogelSend(session, messageData) { response in
                 if let response = response,
                    let responseString = String(data: response, encoding: .utf8),
                    responseString == "true" {
@@ -1896,6 +1896,31 @@ public class NetworkExtensionAdapter: ObservableObject {
     #endif
 
     /// Loads the manager matching this build flavor and returns its connection status.
+    // MARK: - Netzvogel: Nachrichten mit Ersatzweg
+
+    /// Nur für die Diagnose: Ergebnis des letzten Versands je Weg.
+    public var lastIPCPath = "noch keine Nachricht"
+
+    /// Wie `sendProviderMessage`, weicht aber auf `FileIPC` aus, wenn iOS keine Antwort liefert.
+    func netzvogelSend(_ session: NETunnelProviderSession, _ data: Data,
+                       responseHandler: ((Data?) -> Void)? = nil) throws {
+        try session.sendProviderMessage(data) { [weak self] response in
+            if let response = response, !response.isEmpty {
+                self?.lastIPCPath = "direkt (iOS)"
+                responseHandler?(response)
+                return
+            }
+            #if os(iOS)
+            FileIPC.send(data) { fileResponse in
+                self?.lastIPCPath = fileResponse != nil ? "über App-Group-Datei" : "keine Antwort (weder iOS noch Datei)"
+                responseHandler?(fileResponse ?? response)
+            }
+            #else
+            responseHandler?(response)
+            #endif
+        }
+    }
+
     // MARK: - Netzvogel: Diagnose
 
     /// Ergebnis der letzten Statusabfrage an den Tunnel (für die Diagnose).
@@ -1944,10 +1969,26 @@ public class NetworkExtensionAdapter: ObservableObject {
             }
         }
         switch reply {
-        case nil: lines.append("✗ keine Antwort nach 5 s")
-        case let r? where r.isEmpty: lines.append("✗ leere Antwort")
-        case let r?: lines += r.components(separatedBy: "\n")
+        case nil: lines.append("✗ iOS-Nachricht: keine Antwort nach 5 s")
+        case let r? where r.isEmpty: lines.append("✗ iOS-Nachricht: leere Antwort")
+        case let r?:
+            lines.append("✓ iOS-Nachricht kommt an")
+            lines += r.components(separatedBy: "\n")
         }
+        #if os(iOS)
+        let fileReply: Data? = await withCheckedContinuation { cont in
+            FileIPC.send(Data("NetzvogelDiagnostics".utf8), timeout: 5) { cont.resume(returning: $0) }
+        }
+        if let d = fileReply, let text = String(data: d, encoding: .utf8), !text.isEmpty {
+            lines.append("✓ Datei-Kanal kommt an")
+            if reply == nil || reply?.isEmpty == true {
+                lines += text.components(separatedBy: "\n")
+            }
+        } else {
+            lines.append("✗ Datei-Kanal: keine Antwort nach 5 s")
+        }
+        lines.append("Letzter Versand: \(lastIPCPath)")
+        #endif
         lines.append("(Status: 0 ungültig, 1 getrennt, 2 verbindet, 3 verbunden, 4 wiederverbinden, 5 trennt)")
         return lines
     }

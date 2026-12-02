@@ -19,7 +19,15 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         // Must run before any Go SDK call so a Go panic during startup is captured too.
         GoCrashCapture.redirect()
         super.init()
+        // Netzvogel: Ersatzweg für App-Nachrichten (siehe FileIPC).
+        FileIPC.startServer { [weak self] data, reply in
+            guard let self = self else { reply(nil); return }
+            self.handleAppMessage(data, completionHandler: reply)
+        }
     }
+
+    /// Netzvogel: protokolliert die ersten ankommenden Nachrichten, um zu sehen, ob iOS sie zustellt.
+    private var loggedMessageCount = 0
 
     private lazy var tunnelManager: PacketTunnelProviderSettingsManager = {
         let manager = PacketTunnelProviderSettingsManager(with: self)
@@ -505,6 +513,10 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
         guard let completionHandler = completionHandler,
               let string = String(data: messageData, encoding: .utf8) else {
             return
+        }
+        if loggedMessageCount < 20 || string == "NetzvogelDiagnostics" {
+            loggedMessageCount += 1
+            AppLogger.shared.log("handleAppMessage: \(string.prefix(40))")
         }
 
         switch string {

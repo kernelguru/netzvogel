@@ -2028,6 +2028,26 @@ public class NetworkExtensionAdapter: ObservableObject {
         }
         lines.append("Letzter Versand: \(lastIPCPath)")
         lines.append("iOS-Weg wird übersprungen: \(Self.iosIPCBroken ? "ja" : "nein")")
+        lines.append("")
+        lines.append("— Go-Fehlerausgabe (netbird.err, letzte Zeilen) —")
+        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: GlobalConstants.userPreferencesSuiteName),
+           let data = try? Data(contentsOf: group.appendingPathComponent("netbird.err")) {
+            let text = String(decoding: data.suffix(4000), as: UTF8.self)
+            let tail = text.split(separator: "\n", omittingEmptySubsequences: true).suffix(15)
+            lines.append("Größe: \(data.count) Bytes")
+            lines += tail.map { String($0.prefix(300)) }
+        } else {
+            lines.append("keine Datei")
+        }
+        lines.append("")
+        lines.append("— Widget / Kontrollzentrum (letzte Zeilen) —")
+        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: GlobalConstants.userPreferencesSuiteName),
+           let data = try? Data(contentsOf: group.appendingPathComponent("netzvogel-intents.log")) {
+            let text = String(decoding: data.suffix(3000), as: UTF8.self)
+            lines += text.split(separator: "\n", omittingEmptySubsequences: true).suffix(10).map(String.init)
+        } else {
+            lines.append("noch keine Einträge (Widget hat nichts geschrieben)")
+        }
         #endif
         lines.append("(Status: 0 ungültig, 1 getrennt, 2 verbindet, 3 verbunden, 4 wiederverbinden, 5 trennt)")
         return lines

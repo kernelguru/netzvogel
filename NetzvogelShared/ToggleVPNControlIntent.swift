@@ -4,10 +4,11 @@ import WidgetKit
 
 @available(iOS 18.0, *)
 struct VPNControlIntent: AppIntent {
-    static var title: LocalizedStringResource = "Toggle NetBird VPN"
+    static var title: LocalizedStringResource = "Netzvogel umschalten"
     static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult {
+        NetzvogelSharedLog.log("\(Self.self).perform gestartet, App Group erreichbar: \(NetzvogelSharedLog.fileURL != nil)")
         let defaults = VPNIntentHelpers.defaults
         let loginRequired = defaults?.bool(forKey: WidgetConstants.keyLoginRequired) ?? false
 
@@ -17,6 +18,7 @@ struct VPNControlIntent: AppIntent {
         }
 
         guard let first = await loadManager() else {
+            NetzvogelSharedLog.log("\(Self.self): kein VPN-Profil gefunden")
             await reload()
             return .result()
         }
@@ -50,6 +52,6 @@ struct VPNControlIntent: AppIntent {
     }
 
     private func reload() async {
-        await ControlCenter.shared.reloadControls(ofKind: NetBirdVPNControl.kind)
+        await ControlCenter.shared.reloadControls(ofKind: WidgetConstants.controlKind)
     }
 }

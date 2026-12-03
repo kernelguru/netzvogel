@@ -5,8 +5,8 @@ import WidgetKit
 /// Used by the widget buttons. For Siri/Shortcuts use ConnectVPNIntent or DisconnectVPNIntent.
 @available(iOS 16.0, *)
 struct ToggleVPNIntent: AppIntent {
-    static var title: LocalizedStringResource = "Toggle NetBird VPN"
-    static var description: IntentDescription = "Connect or disconnect the NetBird VPN."
+    static var title: LocalizedStringResource = "Netzvogel umschalten"
+    static var description: IntentDescription = "Verbindet oder trennt Netzvogel."
     static var openAppWhenRun: Bool = false
 
     @Parameter(title: "Action")
@@ -16,7 +16,9 @@ struct ToggleVPNIntent: AppIntent {
     init(action: String) { self.action = action }
 
     func perform() async throws -> some IntentResult {
+        NetzvogelSharedLog.log("\(Self.self).perform gestartet, App Group erreichbar: \(NetzvogelSharedLog.fileURL != nil)")
         guard let manager = try await VPNIntentHelpers.loadManager() else {
+            NetzvogelSharedLog.log("\(Self.self): kein VPN-Profil gefunden")
             WidgetCenter.shared.reloadAllTimelines()
             return .result()
         }

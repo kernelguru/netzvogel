@@ -27,6 +27,9 @@ class PacketTunnelProviderSettingsManager {
     private var dnsSettings: NEDNSSettings?
     /// Netzvogel: Domains, die NetBird selbst auflöst (für Split-DNS ohne Exit Node).
     private var netbirdDNSDomains: [String] = []
+    /// Netzvogel: NetBird verlangt, dass alle Anfragen über den Tunnel gehen
+    /// (primärer Nameserver ohne Match-Domains).
+    private var netbirdDNSRouteAll = false
     private var needFallbackNS: Bool = false
     private var containsDefaultRoute: Bool = false
 
@@ -179,6 +182,7 @@ class PacketTunnelProviderSettingsManager {
         stateLock.lock()
         self.dnsSettings = dnsSettings
         self.netbirdDNSDomains = nbDomains
+        self.netbirdDNSRouteAll = config.routeAll
         stateLock.unlock()
         updateTunnel()
     }
@@ -403,11 +407,26 @@ class PacketTunnelProviderSettingsManager {
     /// normale DNS des Geräts. Caller holds `stateLock`.
     private func effectiveDNSSettingsLocked() -> NEDNSSettings? {
         guard let base = dnsSettings else { return nil }
-        if containsDefaultRoute || netbirdDNSDomains.isEmpty { return base }
+        if containsDefaultRoute || netbirdDNSRouteAll || netbirdDNSDomains.isEmpty { return base }
         let split = NEDNSSettings(servers: base.servers)
         split.searchDomains = base.searchDomains
         split.matchDomains = netbirdDNSDomains
         return split
+    }
+
+    /// Netzvogel: aktuelle DNS-Weiterleitung als Text für die Diagnose.
+    func netzvogelDNSDescription() -> String {
+        stateLock.lock(); defer { stateLock.unlock() }
+        guard let effective = effectiveDNSSettingsLocked() else { return "kein DNS gesetzt" }
+        let servers = effective.servers.joined(separator: ", ")
+        let match = effective.matchDomains ?? []
+        let reason: String
+        if containsDefaultRoute { reason = "Exit Node aktiv" }
+        else if netbirdDNSRouteAll { reason = "primärer Nameserver (routeAll)" }
+        else if netbirdDNSDomains.isEmpty { reason = "keine NetBird-Domains" }
+        else { reason = "Split-DNS" }
+        let scope = match == [""] ? "alle Domains" : match.joined(separator: ", ")
+        return "DNS über Tunnel (\(servers)) für: \(scope) – \(reason)"
     }
 
     /// Builds the settings from the current inputs. Caller holds `stateLock`.

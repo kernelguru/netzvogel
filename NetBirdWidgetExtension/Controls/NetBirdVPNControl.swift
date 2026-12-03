@@ -4,7 +4,7 @@ import WidgetKit
 @available(iOS 18.0, *)
 struct NetBirdVPNControl: ControlWidget {
 
-    static let kind = "io.netbird.vpn.control"
+    static let kind = WidgetConstants.controlKind
 
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(
@@ -15,11 +15,11 @@ struct NetBirdVPNControl: ControlWidget {
                 isOn: state.isActive,
                 action: SetVPNStateIntent()
             ) { 
-                Label("NetBird VPN", image: "netbird-logo")
+                Label("Netzvogel", systemImage: "bird.fill")
             }
-            .tint(Color(red: 0xF6/255, green: 0x83/255, blue: 0x30/255))
+            .tint(Color(red: 1.0, green: 0.76, blue: 0.10))
         }
-        .displayName("NetBird VPN")
-        .description("Connect or disconnect NetBird VPN from Control Center.")
+        .displayName("Netzvogel")
+        .description("Netzvogel im Kontrollzentrum verbinden oder trennen.")
     }
 }

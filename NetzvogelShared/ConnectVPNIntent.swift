@@ -4,8 +4,8 @@ import WidgetKit
 
 @available(iOS 16.0, *)
 struct ConnectVPNIntent: AppIntent {
-    static var title: LocalizedStringResource = "Connect NetBird VPN"
-    static var description: IntentDescription = "Connect to the NetBird VPN network."
+    static var title: LocalizedStringResource = "Netzvogel verbinden"
+    static var description: IntentDescription = "Verbindet Netzvogel mit deinem Netz."
     static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult & ProvidesDialog {

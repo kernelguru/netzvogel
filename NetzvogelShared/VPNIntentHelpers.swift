@@ -55,7 +55,13 @@ enum VPNIntentHelpers {
         if let statePath = defaults?.string(forKey: WidgetConstants.keyActiveStatePath) {
             options["statePath"] = statePath as NSObject
         }
-        try session.startVPNTunnel(options: options.isEmpty ? nil : options)
+        do {
+            try session.startVPNTunnel(options: options.isEmpty ? nil : options)
+            NetzvogelSharedLog.log("startVPNTunnel aufgerufen")
+        } catch {
+            NetzvogelSharedLog.log("startVPNTunnel fehlgeschlagen: \(error.localizedDescription)")
+            throw error
+        }
         return true
     }
 

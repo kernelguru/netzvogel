@@ -22,12 +22,14 @@ struct VPNControlProvider: ControlValueProvider {
 
         // No persisted status means app hasn't configured VPN yet
         guard persisted != nil, !loginRequired else {
+            NetzvogelSharedLog.log("Kontrollzentrum: kein gespeicherter Status (App Group erreichbar: \(NetzvogelSharedLog.fileURL != nil)), Login nötig: \(loginRequired)")
             return VPNControlState(isConfigured: false, isActive: false, isConnecting: false)
         }
 
         // Try to get live status from NE; fall back to persisted value
         let neStatus = await loadNEStatus()
         let status = neStatus ?? persisted ?? .disconnected
+        NetzvogelSharedLog.log("Kontrollzentrum: Status gespeichert=\(persistedRaw), iOS=\(neStatus.map { $0.rawValue } ?? "kein Profil")")
         let isConnecting = status == .connecting || status == .disconnecting
         let isActive = status == .connected || status == .connecting
 

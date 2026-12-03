@@ -4,7 +4,8 @@ import WidgetKit
 
 extension Color {
     // NetBird brand orange (#F68330) — matches the app's AccentColor asset.
-    static let netbirdOrange = Color(red: 0.965, green: 0.514, blue: 0.188)
+    // Netzvogel: Bernstein-Gelb statt NetBird-Orange (Name beibehalten)
+    static let netbirdOrange = Color(red: 0.88, green: 0.62, blue: 0.0)
 }
 
 enum WidgetVPNStatus: String {
@@ -15,10 +16,10 @@ enum WidgetVPNStatus: String {
 
     var displayText: String {
         switch self {
-        case .connected: return "Connected"
-        case .connecting: return "Connecting..."
-        case .disconnecting: return "Disconnecting..."
-        case .disconnected: return "Disconnected"
+        case .connected: return "Verbunden"
+        case .connecting: return "Verbinde…"
+        case .disconnecting: return "Trenne…"
+        case .disconnected: return "Getrennt"
         }
     }
 

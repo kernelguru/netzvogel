@@ -4,8 +4,8 @@ import WidgetKit
 
 @available(iOS 16.0, *)
 struct DisconnectVPNIntent: AppIntent {
-    static var title: LocalizedStringResource = "Disconnect NetBird VPN"
-    static var description: IntentDescription = "Disconnect from the NetBird VPN network."
+    static var title: LocalizedStringResource = "Netzvogel trennen"
+    static var description: IntentDescription = "Trennt die Netzvogel-Verbindung."
     static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult & ProvidesDialog {

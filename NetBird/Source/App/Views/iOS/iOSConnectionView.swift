@@ -273,86 +273,72 @@ struct iOSConnectionView: View {
 }
 
 
-// MARK: - Netzvogel: Startseite im Tailscale-Stil
+// MARK: - Netzvogel: Startseite (Entwurf 1, nah an Tailscale)
 
-/// Gelber Netzvogel-Akzent (hell: Bernstein, dunkel: Gelb), siehe AccentColor im Asset-Katalog.
 extension Color {
-    static let netzvogelOnline = Color(red: 0.20, green: 0.75, blue: 0.40)
-    static let netzvogelPending = Color(red: 1.0, green: 0.62, blue: 0.0)
+    static let netzvogelOnline = Color(red: 0.13, green: 0.65, blue: 0.35)
+    static let netzvogelOnlineText = Color(red: 0.09, green: 0.48, blue: 0.25)
+    static let netzvogelPending = Color(red: 0.95, green: 0.55, blue: 0.0)
+    static let netzvogelYellow = Color(red: 1.0, green: 0.76, blue: 0.10)
+    static let netzvogelNavy = Color(red: 0.12, green: 0.16, blue: 0.23)
 }
 
-/// Startseite: Verbindungskarte, Exit Node, Geräteliste, Ressourcen – eine scrollbare Liste
-/// statt der Tab-Leiste des Originals.
+/// Startseite: feste Kopfzeile (Logo, Status, Schalter, Einstellungen, Suche),
+/// darunter Kacheln für Exit Node und Netzwerke und die Geräteliste.
 struct NetzvogelHomeView: View {
     @EnvironmentObject var viewModel: ViewModel
     @State private var searchText = ""
+    @State private var showExitNodes = false
+    @State private var showResources = false
+    @State private var showSettings = false
 
     var body: some View {
         ZStack {
-            if viewModel.statusDetailsValid {
-                List {
-                    Section {
-                        ConnectionCard()
-                    }
+            VStack(spacing: 0) {
+                NetzvogelHeader(searchText: $searchText, showSettings: $showSettings)
 
-                    if viewModel.vpnDisplayState == .connected && !viewModel.isInternetConnected {
-                        Section {
-                            Label("Kein Internet – Peers sind evtl. nicht erreichbar", systemImage: "wifi.exclamationmark")
-                                .foregroundColor(.netzvogelPending)
-                                .font(.subheadline)
-                        }
-                    }
-
-                    if !viewModel.mdmRestrictions.mdm.disableClientRoutes {
-                        Section {
-                            ExitNodeRow(routeViewModel: viewModel.routeViewModel)
-                        }
-                    }
-
-                    PeerSection(peerViewModel: viewModel.peerViewModel, searchText: searchText)
-
-                    Section {
-                        if !viewModel.mdmRestrictions.features.disableNetworks {
-                            NavigationLink {
-                                NetzvogelResourcesView(routeViewModel: viewModel.routeViewModel)
-                            } label: {
-                                Label("Netzwerke & Ressourcen", systemImage: "point.3.connected.trianglepath.dotted")
+                if viewModel.statusDetailsValid {
+                    List {
+                        if viewModel.vpnDisplayState == .connected && !viewModel.isInternetConnected {
+                            Section {
+                                Label("Kein Internet – Geräte sind evtl. nicht erreichbar", systemImage: "wifi.exclamationmark")
+                                    .foregroundColor(.netzvogelPending)
+                                    .font(.subheadline)
                             }
                         }
-                        if !viewModel.mdmRestrictions.features.disableProfiles {
-                            NavigationLink {
-                                ProfilesListView()
-                            } label: {
-                                HStack {
-                                    Label("Profil", systemImage: "person.crop.circle")
-                                    Spacer()
-                                    Text(viewModel.activeProfileName)
-                                        .foregroundColor(Color("TextSecondary"))
-                                }
-                            }
+
+                        Section {
+                            QuickTiles(routeViewModel: viewModel.routeViewModel,
+                                       showExitNodes: $showExitNodes,
+                                       showResources: $showResources)
+                                .listRowInsets(EdgeInsets())
+                                .listRowBackground(Color.clear)
                         }
+
+                        DeviceSection(peerViewModel: viewModel.peerViewModel, searchText: searchText)
                     }
-                }
-                .listStyle(.insetGrouped)
-                .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Geräte suchen")
-                .refreshable {
-                    viewModel.routeViewModel.getRoutes()
-                }
-            } else {
-                VStack(spacing: 16) {
-                    Image("netzvogel-logo")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 120, height: 120)
-                        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .listStyle(.insetGrouped)
+                    .refreshable {
+                        viewModel.routeViewModel.getRoutes()
+                    }
+                } else {
+                    Spacer()
                     ProgressView()
+                    Spacer()
                 }
             }
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
 
-            NavigationLink("", destination: ProfilesListView(), isActive: $viewModel.navigateToProfilesView)
-                .hidden()
-
-            NavigationLink("", destination: ServerView(), isActive: $viewModel.navigateToServerView)
+            NavigationLink("", destination: ExitNodePickerView(routeViewModel: viewModel.routeViewModel)
+                .navigationBarHidden(false), isActive: $showExitNodes).hidden()
+            NavigationLink("", destination: NetzvogelResourcesView(routeViewModel: viewModel.routeViewModel)
+                .navigationBarHidden(false), isActive: $showResources).hidden()
+            NavigationLink("", destination: iOSSettingsView()
+                .navigationBarHidden(false), isActive: $showSettings).hidden()
+            NavigationLink("", destination: ProfilesListView()
+                .navigationBarHidden(false), isActive: $viewModel.navigateToProfilesView).hidden()
+            NavigationLink("", destination: ServerView()
+                .navigationBarHidden(false), isActive: $viewModel.navigateToServerView)
                 .hidden()
                 .onChange(of: viewModel.navigateToServerView) { newValue in
                     if !newValue {
@@ -378,18 +364,8 @@ struct NetzvogelHomeView: View {
                 }
             }
         }
+        .navigationBarHidden(true)
         .navigationTitle("Netzvogel")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                NavigationLink {
-                    iOSSettingsView()
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel("Einstellungen")
-            }
-        }
         .alert("Login failed", isPresented: Binding(
             get: { viewModel.networkExtensionAdapter.loginErrorMessage != nil },
             set: { if !$0 { viewModel.networkExtensionAdapter.loginErrorMessage = nil } }
@@ -422,10 +398,24 @@ struct NetzvogelHomeView: View {
     }
 }
 
-/// Kopfkarte: Logo, Gerätename, IP (antippen = kopieren), Status und Schalter.
-struct ConnectionCard: View {
+/// Netzvogel-Logo als kleines gelbes Quadrat.
+struct NetzvogelLogoBadge: View {
+    var size: CGFloat = 34
+    var body: some View {
+        Image("netzvogel-logo")
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Kopfzeile: Logo, „Netzvogel“, Statuszeile, Schalter, Zahnrad und Suchfeld.
+struct NetzvogelHeader: View {
     @EnvironmentObject var viewModel: ViewModel
-    @State private var copiedText: String?
+    @Binding var searchText: String
+    @Binding var showSettings: Bool
 
     private var isOn: Binding<Bool> {
         Binding(
@@ -440,145 +430,156 @@ struct ConnectionCard: View {
         viewModel.vpnDisplayState == .connecting || viewModel.vpnDisplayState == .disconnecting
     }
 
-    private var statusColor: Color {
-        switch viewModel.vpnDisplayState {
-        case .connected: return viewModel.isInternetConnected ? .netzvogelOnline : .netzvogelPending
-        case .connecting, .disconnecting: return .netzvogelPending
-        case .disconnected: return Color("TextSecondary")
-        }
+    private var deviceName: String {
+        viewModel.fqdn.split(separator: ".").first.map(String.init) ?? ""
     }
 
     private var statusText: String {
+        let base: String
         switch viewModel.vpnDisplayState {
-        case .connected: return viewModel.isInternetConnected ? "Verbunden" : "Verbunden, offline"
-        case .connecting: return "Verbinde…"
-        case .disconnecting: return "Trenne…"
-        case .disconnected: return "Getrennt"
+        case .connected: base = viewModel.isInternetConnected ? "Verbunden" : "Verbunden, offline"
+        case .connecting: base = "Verbinde…"
+        case .disconnecting: base = "Trenne…"
+        case .disconnected:
+            if viewModel.connectOnDemand && viewModel.onDemandDomainMode && !viewModel.onDemandDomains.isEmpty {
+                base = "Getrennt · verbindet bei Heimnetz-Domains"
+            } else if viewModel.isOnDemandPaused {
+                base = "Getrennt · VPN bei Bedarf pausiert"
+            } else {
+                base = "Getrennt"
+            }
         }
+        if viewModel.vpnDisplayState == .connected, !deviceName.isEmpty {
+            return "\(base) · \(deviceName)"
+        }
+        return base
     }
 
-    /// Hinweis zu VPN bei Bedarf, solange getrennt.
-    private var onDemandHint: String? {
-        guard viewModel.vpnDisplayState == .disconnected, viewModel.connectOnDemand else { return nil }
-        if viewModel.onDemandDomainMode && !viewModel.onDemandDomains.isEmpty {
-            return "Verbindet automatisch bei deinen Heimnetz-Domains"
+    private var statusColor: Color {
+        switch viewModel.vpnDisplayState {
+        case .connected: return viewModel.isInternetConnected ? .netzvogelOnlineText : .netzvogelPending
+        case .connecting, .disconnecting: return .netzvogelPending
+        case .disconnected: return Color(.secondaryLabel)
         }
-        if viewModel.isOnDemandPaused {
-            return "VPN bei Bedarf pausiert – aktiv ab dem nächsten Verbinden"
-        }
-        return nil
-    }
-
-    private var deviceName: String {
-        let name = viewModel.fqdn.split(separator: ".").first.map(String.init) ?? ""
-        return name.isEmpty ? "Dieses Gerät" : name
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                Image("netzvogel-logo")
-                    .resizable()
-                    .frame(width: 52, height: 52)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(deviceName)
-                        .font(.headline)
-                        .foregroundColor(Color("TextPrimary"))
-                        .lineLimit(1)
-                    HStack(spacing: 6) {
-                        Circle().fill(statusColor).frame(width: 8, height: 8)
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                NetzvogelLogoBadge()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Netzvogel")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(Color(.label))
+                    HStack(spacing: 5) {
+                        Circle().fill(statusColor).frame(width: 7, height: 7)
                         Text(statusText)
-                            .font(.subheadline)
+                            .font(.footnote)
                             .foregroundColor(statusColor)
+                            .lineLimit(1)
                     }
                 }
-
-                Spacer()
-
+                Spacer(minLength: 4)
                 if isTransitioning {
                     ProgressView()
-                        .padding(.trailing, 4)
                 }
-                Toggle("", isOn: isOn)
+                Toggle("VPN", isOn: isOn)
                     .labelsHidden()
                     .tint(.accentColor)
                     .disabled(viewModel.buttonLock || isTransitioning)
-            }
-
-            if let hint = onDemandHint {
-                Label(hint, systemImage: "bolt.horizontal.circle")
-                    .font(.footnote)
-                    .foregroundColor(Color("TextSecondary"))
-            }
-
-            if viewModel.vpnDisplayState == .connected {
-                VStack(alignment: .leading, spacing: 6) {
-                    copyRow(label: "IPv4", value: viewModel.ip)
-                    if !viewModel.ipv6.isEmpty {
-                        copyRow(label: "IPv6", value: viewModel.ipv6)
-                    }
-                    if !viewModel.fqdn.isEmpty {
-                        copyRow(label: "Name", value: viewModel.fqdn)
-                    }
+                Button {
+                    showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 20))
+                        .foregroundColor(Color(.secondaryLabel))
+                        .frame(width: 44, height: 44)
                 }
-                .padding(.top, 2)
+                .accessibilityLabel("Einstellungen")
             }
-        }
-        .padding(.vertical, 6)
-        .animation(.easeInOut(duration: 0.2), value: viewModel.vpnDisplayState)
-    }
 
-    @ViewBuilder
-    private func copyRow(label: String, value: String) -> some View {
-        let shown = value.components(separatedBy: "/").first ?? value
-        Button {
-            UIPasteboard.general.string = shown
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation { copiedText = label }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                withAnimation { if copiedText == label { copiedText = nil } }
-            }
-        } label: {
             HStack(spacing: 8) {
-                Text(label)
-                    .font(.caption)
-                    .foregroundColor(Color("TextSecondary"))
-                    .frame(width: 38, alignment: .leading)
-                Text(copiedText == label ? "Kopiert" : (shown.isEmpty ? "–" : shown))
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundColor(copiedText == label ? .accentColor : Color("TextPrimary"))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                Image(systemName: "doc.on.doc")
-                    .font(.caption)
-                    .foregroundColor(Color("TextSecondary"))
+                Image(systemName: "magnifyingglass")
+                    .foregroundColor(Color(.secondaryLabel))
+                TextField("Geräte suchen", text: $searchText)
+                    .disableAutocorrection(true)
+                    .autocapitalization(.none)
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(Color(.tertiaryLabel))
+                    }
+                    .accessibilityLabel("Suche löschen")
+                }
             }
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(.tertiarySystemFill)))
         }
-        .buttonStyle(.borderless)
-        .disabled(shown.isEmpty)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+        .background(Color(.systemBackground).ignoresSafeArea(edges: .top))
+        .overlay(Rectangle().fill(Color(.separator)).frame(height: 0.5), alignment: .bottom)
+        .animation(.easeInOut(duration: 0.2), value: viewModel.vpnDisplayState)
     }
 }
 
-/// Zeile mit dem aktiven Exit Node; führt zur Auswahl.
-struct ExitNodeRow: View {
+/// Zwei Kacheln: Exit Node und Netzwerke & Ressourcen.
+struct QuickTiles: View {
+    @EnvironmentObject var viewModel: ViewModel
     @ObservedObject var routeViewModel: RoutesViewModel
+    @Binding var showExitNodes: Bool
+    @Binding var showResources: Bool
+
+    private var exitText: String {
+        if let node = routeViewModel.selectedExitNode { return node.name }
+        return routeViewModel.exitNodes.isEmpty ? "Keine" : "Keiner"
+    }
+
+    private var resourceText: String {
+        let all = routeViewModel.resourceRouteInfo
+        if all.isEmpty { return "Keine" }
+        return "\(all.filter { $0.selected }.count) aktiv"
+    }
 
     var body: some View {
-        NavigationLink {
-            ExitNodePickerView(routeViewModel: routeViewModel)
-        } label: {
-            HStack {
-                Label("Exit Node", systemImage: "arrow.up.forward.circle")
-                Spacer()
-                Text(routeViewModel.selectedExitNode?.name ?? (routeViewModel.exitNodes.isEmpty ? "Keine verfügbar" : "Keiner"))
-                    .foregroundColor(routeViewModel.selectedExitNode == nil ? Color("TextSecondary") : .accentColor)
-                    .lineLimit(1)
+        HStack(spacing: 8) {
+            if !viewModel.mdmRestrictions.mdm.disableClientRoutes {
+                tile(title: "Exit Node", value: exitText, highlighted: routeViewModel.selectedExitNode != nil) {
+                    showExitNodes = true
+                }
+                .disabled(routeViewModel.exitNodes.isEmpty)
+            }
+            if !viewModel.mdmRestrictions.features.disableNetworks {
+                tile(title: "Netzwerke", value: resourceText, highlighted: false) {
+                    showResources = true
+                }
             }
         }
-        .disabled(routeViewModel.exitNodes.isEmpty)
+    }
+
+    private func tile(title: String, value: String, highlighted: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundColor(Color(.secondaryLabel))
+                HStack(spacing: 4) {
+                    Text(value)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(highlighted ? .accentColor : Color(.label))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color(.tertiaryLabel))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        }
+        .buttonStyle(.borderless)
     }
 }
 
@@ -628,12 +629,13 @@ struct ExitNodePickerView: View {
     }
 }
 
-/// Geräteliste mit Online-Status, Suche und Kopieren per Kontextmenü.
-struct PeerSection: View {
+/// Geräteliste: dieses Gerät zuerst, dann aktive, dann übrige – mit Suche.
+struct DeviceSection: View {
     @EnvironmentObject var viewModel: ViewModel
     @ObservedObject var peerViewModel: PeerViewModel
     let searchText: String
     @State private var selectedPeer: PeerInfo?
+    @State private var copied = false
 
     private var peers: [PeerInfo] {
         guard viewModel.vpnDisplayState == .connected else { return [] }
@@ -651,15 +653,53 @@ struct PeerSection: View {
         peerViewModel.peerInfo.filter { $0.connStatus == "Connected" }.count
     }
 
+    private var ownName: String {
+        viewModel.fqdn.split(separator: ".").first.map(String.init) ?? "Dieses Gerät"
+    }
+
+    private var ownIP: String {
+        viewModel.ip.components(separatedBy: "/").first ?? viewModel.ip
+    }
+
+    private var showOwnDevice: Bool {
+        guard viewModel.vpnDisplayState == .connected else { return false }
+        let q = searchText.lowercased()
+        return q.isEmpty || ownName.lowercased().contains(q) || ownIP.contains(q)
+    }
+
     var body: some View {
         Section {
-            if peers.isEmpty {
-                Text(viewModel.vpnDisplayState == .connected
-                     ? (searchText.isEmpty ? "Keine Geräte im Netz" : "Kein Treffer")
-                     : "Verbinde dich, um deine Geräte zu sehen")
-                    .font(.subheadline)
-                    .foregroundColor(Color("TextSecondary"))
+            if viewModel.vpnDisplayState != .connected {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Nicht verbunden")
+                        .font(.headline)
+                    Text("Schalte Netzvogel oben rechts ein, um deine Geräte zu sehen.")
+                        .font(.subheadline)
+                        .foregroundColor(Color(.secondaryLabel))
+                }
+                .padding(.vertical, 8)
             } else {
+                if showOwnDevice {
+                    Button {
+                        UIPasteboard.general.string = ownIP
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation { copied = true }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { withAnimation { copied = false } }
+                    } label: {
+                        DeviceRowContent(
+                            symbol: "iphone",
+                            name: ownName,
+                            ip: copied ? "IP kopiert" : ownIP,
+                            stateText: "Dieses Gerät",
+                            stateColor: Color(.secondaryLabel),
+                            dotColor: .netzvogelOnline)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if peers.isEmpty && !showOwnDevice {
+                    Text("Kein Treffer")
+                        .foregroundColor(Color(.secondaryLabel))
+                }
                 ForEach(peers) { peer in
                     PeerRow(peer: peer)
                         .contentShape(Rectangle())
@@ -679,7 +719,7 @@ struct PeerSection: View {
             }
         } header: {
             HStack {
-                Text("Geräte")
+                Text("Meine Geräte")
                 Spacer()
                 if viewModel.vpnDisplayState == .connected {
                     Text("\(onlineCount) von \(peerViewModel.peerInfo.count) aktiv")
@@ -692,62 +732,90 @@ struct PeerSection: View {
     }
 }
 
-struct PeerRow: View {
-    @ObservedObject var peer: PeerInfo
-
-    private var name: String {
-        peer.fqdn.split(separator: ".").first.map(String.init) ?? peer.fqdn
-    }
-
-    private var statusColor: Color {
-        switch peer.connStatus {
-        case "Connected": return .netzvogelOnline
-        case "Connecting": return .netzvogelPending
-        default: return Color("TextSecondary").opacity(0.5)
-        }
-    }
+/// Gemeinsames Zeilenlayout: Symbol mit Statuspunkt, Name, IP, Status rechts.
+struct DeviceRowContent: View {
+    let symbol: String
+    let name: String
+    let ip: String
+    let stateText: String
+    let stateColor: Color
+    let dotColor: Color
 
     var body: some View {
         HStack(spacing: 12) {
             ZStack(alignment: .bottomTrailing) {
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 18))
-                    .foregroundColor(Color("TextSecondary"))
-                    .frame(width: 30, height: 30)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color(.tertiarySystemFill))
+                    .frame(width: 34, height: 34)
+                    .overlay(
+                        Image(systemName: symbol)
+                            .font(.system(size: 16))
+                            .foregroundColor(Color(.label))
+                    )
                 Circle()
-                    .fill(statusColor)
-                    .frame(width: 10, height: 10)
-                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
+                    .fill(dotColor)
+                    .frame(width: 11, height: 11)
+                    .overlay(Circle().stroke(Color(.secondarySystemGroupedBackground), lineWidth: 2))
+                    .offset(x: 2, y: 2)
             }
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(name.isEmpty ? peer.ip : name)
-                    .foregroundColor(Color("TextPrimary"))
+                Text(name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Color(.label))
                     .lineLimit(1)
-                Text(peer.ip.components(separatedBy: "/").first ?? peer.ip)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(Color("TextSecondary"))
+                Text(ip)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundColor(Color(.secondaryLabel))
+                    .lineLimit(1)
             }
 
-            Spacer()
+            Spacer(minLength: 8)
 
-            if peer.connStatus == "Connected" {
-                Text(peer.relayed ? "Relay" : "Direkt")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill((peer.relayed ? Color.netzvogelPending : Color.netzvogelOnline).opacity(0.15)))
-                    .foregroundColor(peer.relayed ? .netzvogelPending : .netzvogelOnline)
-            } else if peer.connStatus == "Idle" {
-                Text("Bereit")
-                    .font(.caption2)
-                    .foregroundColor(Color("TextSecondary"))
-            }
+            Text(stateText)
+                .font(.footnote)
+                .foregroundColor(stateColor)
+                .lineLimit(1)
         }
-        .padding(.vertical, 2)
+        .frame(minHeight: 44)
+        .padding(.vertical, 3)
     }
 }
 
+struct PeerRow: View {
+    @ObservedObject var peer: PeerInfo
+
+    private var name: String {
+        let n = peer.fqdn.split(separator: ".").first.map(String.init) ?? peer.fqdn
+        return n.isEmpty ? peer.ip : n
+    }
+
+    private var symbol: String {
+        peer.routes.isEmpty ? "desktopcomputer" : "server.rack"
+    }
+
+    private var state: (String, Color, Color) {
+        switch peer.connStatus {
+        case "Connected":
+            return (peer.relayed ? "Relay" : "Direkt", .netzvogelOnlineText, .netzvogelOnline)
+        case "Connecting":
+            return ("Verbinde…", .netzvogelPending, .netzvogelPending)
+        default:
+            return ("Bereit", Color(.secondaryLabel), Color(.systemGray3))
+        }
+    }
+
+    var body: some View {
+        DeviceRowContent(
+            symbol: symbol,
+            name: name,
+            ip: peer.ip.components(separatedBy: "/").first ?? peer.ip,
+            stateText: state.0,
+            stateColor: state.1,
+            dotColor: state.2)
+    }
+}
 
 // MARK: - Netzvogel: Ressourcen
 

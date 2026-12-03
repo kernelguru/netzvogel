@@ -456,6 +456,7 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		441C5AEF2EDF0DAE0055EEFC /* NetBird TV */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "NetBird TV"; sourceTree = "<group>"; };
 		441C5AFF2EDF0DD20055EEFC /* NetBirdTVNetworkExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (441C5B072EDF0DD20055EEFC /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = NetBirdTVNetworkExtension; sourceTree = "<group>"; };
+		4E5A0B1C2D3E4F5061728394 /* NetzvogelShared */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = NetzvogelShared; sourceTree = "<group>"; };
 		55D865882F70982000A2EFF8 /* NetBirdWidgetExtension */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (55D865992F70982100A2EFF8 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = NetBirdWidgetExtension; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
@@ -628,6 +629,7 @@
 				441C5AEF2EDF0DAE0055EEFC /* NetBird TV */,
 				441C5AFF2EDF0DD20055EEFC /* NetBirdTVNetworkExtension */,
 				55D865882F70982000A2EFF8 /* NetBirdWidgetExtension */,
+				4E5A0B1C2D3E4F5061728394 /* NetzvogelShared */,
 				50A891182A792A15007C48FC /* Products */,
 				50245A182A7BCE830034792B /* Frameworks */,
 				651C942641826A7AA94ED369 /* NetBirdTests */,
@@ -895,6 +897,9 @@
 				50245A5B2A80431C0034792B /* PBXTargetDependency */,
 				55D865972F70982100A2EFF8 /* PBXTargetDependency */,
 			);
+			fileSystemSynchronizedGroups = (
+				4E5A0B1C2D3E4F5061728394 /* NetzvogelShared */,
+			);
 			name = NetBird;
 			packageProductDependencies = (
 				5051190E2AE03F68003027D3 /* FirebaseAnalytics */,
@@ -922,6 +927,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				55D865882F70982000A2EFF8 /* NetBirdWidgetExtension */,
+				4E5A0B1C2D3E4F5061728394 /* NetzvogelShared */,
 			);
 			name = NetBirdWidgetExtensionExtension;
 			packageProductDependencies = (

@@ -3,7 +3,7 @@ import NetworkExtension
 
 @available(iOS 16.0, *)
 struct VPNStatusIntent: AppIntent {
-    static var title: LocalizedStringResource = "Get NetBird VPN Status"
+    static var title: LocalizedStringResource = "Netzvogel-Status"
     static var description: IntentDescription = "Check whether NetBird VPN is connected."
     static var openAppWhenRun: Bool = false
 

@@ -1160,6 +1160,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     func netzvogelDiagnostics() -> [String] {
         var lines = AppGroupResolver.diagnostics
         lines.append("Log-Datei: \(Preferences.logFilePath() ?? "nicht verfügbar")")
+        lines.append(tunnelManager.netzvogelDNSDescription())
         guard let adapter = adapter else {
             lines.append("✗ Go-Engine nicht gestartet (kein Adapter)")
             return lines

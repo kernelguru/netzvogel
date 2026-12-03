@@ -28,8 +28,8 @@ struct NetBirdWidget: Widget {
                     .padding()
             }
         }
-        .configurationDisplayName("NetBird VPN")
-        .description("Quick connect or disconnect your VPN.")
+        .configurationDisplayName("Netzvogel")
+        .description("Netzvogel schnell verbinden oder trennen.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

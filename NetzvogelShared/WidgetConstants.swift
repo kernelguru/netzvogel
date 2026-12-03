@@ -3,6 +3,8 @@ import Foundation
 enum WidgetConstants {
     /// Muss dieselbe Gruppe ergeben wie `AppGroupResolver` in NetbirdKit.
     static let appGroupSuite: String = WidgetAppGroup.resolve()
+    /// Art des Kontrollzentrum-Steuerelements (unverändert, damit platzierte Steuerelemente bleiben).
+    static let controlKind = "io.netbird.vpn.control"
     static let deepLinkConnect = URL(string: "netzvogel://connect")
     static let deepLinkDisconnect = URL(string: "netzvogel://disconnect")
     static let deepLinkLogin = URL(string: "netzvogel://login")
@@ -52,5 +54,36 @@ enum WidgetAppGroup {
         }
         groups.append("group.io.netbird.app")
         return groups.first { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil } ?? preferred
+    }
+}
+
+/// Netzvogel: kleines gemeinsames Log für Widget, Kontrollzentrum und Kurzbefehle.
+/// Schreibt in `<AppGroup>/netzvogel-intents.log` mit Prozessname, damit man sieht,
+/// ob eine Aktion in der App oder in der Widget-Erweiterung lief und was sie fand.
+enum NetzvogelSharedLog {
+    private static let lock = NSLock()
+
+    static var fileURL: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetConstants.appGroupSuite)?
+            .appendingPathComponent("netzvogel-intents.log")
+    }
+
+    static func log(_ message: String) {
+        let process = Bundle.main.bundleURL.pathExtension == "appex" ? "Widget" : "App"
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let line = "[\(stamp)] [\(process)] \(message)\n"
+        lock.lock(); defer { lock.unlock() }
+        guard let url = fileURL, let data = line.data(using: .utf8) else { return }
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+            // Auf ~200 KB begrenzen
+            if let size = try? handle.offset(), size > 200_000 {
+                try? Data().write(to: url)
+            }
+        } else {
+            try? data.write(to: url)
+        }
     }
 }

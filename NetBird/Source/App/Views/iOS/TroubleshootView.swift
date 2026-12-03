@@ -151,6 +151,8 @@ struct TroubleshootView: View {
             if let group = fm.containerURL(forSecurityApplicationGroupIdentifier: GlobalConstants.userPreferencesSuiteName) {
                 sources.append((group.appendingPathComponent("swift-log.log"), "netzvogel-app"))
                 sources.append((group.appendingPathComponent("logfile.log"), "netzvogel-go"))
+                sources.append((group.appendingPathComponent("netbird.err"), "netzvogel-go-stderr"))
+                sources.append((group.appendingPathComponent("netzvogel-intents.log"), "netzvogel-widget"))
             }
             if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
                 sources.append((docs.appendingPathComponent("swift-log.log"), "netzvogel-app-documents"))

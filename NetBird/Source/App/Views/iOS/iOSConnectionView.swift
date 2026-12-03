@@ -314,9 +314,7 @@ struct NetzvogelHomeView: View {
                     Section {
                         if !viewModel.mdmRestrictions.features.disableNetworks {
                             NavigationLink {
-                                RouteTabView()
-                                    .navigationTitle("Ressourcen")
-                                    .navigationBarTitleDisplayMode(.inline)
+                                NetzvogelResourcesView(routeViewModel: viewModel.routeViewModel)
                             } label: {
                                 Label("Netzwerke & Ressourcen", systemImage: "point.3.connected.trianglepath.dotted")
                             }
@@ -459,6 +457,18 @@ struct ConnectionCard: View {
         }
     }
 
+    /// Hinweis zu VPN bei Bedarf, solange getrennt.
+    private var onDemandHint: String? {
+        guard viewModel.vpnDisplayState == .disconnected, viewModel.connectOnDemand else { return nil }
+        if viewModel.onDemandDomainMode && !viewModel.onDemandDomains.isEmpty {
+            return "Verbindet automatisch bei deinen Heimnetz-Domains"
+        }
+        if viewModel.isOnDemandPaused {
+            return "VPN bei Bedarf pausiert – aktiv ab dem nächsten Verbinden"
+        }
+        return nil
+    }
+
     private var deviceName: String {
         let name = viewModel.fqdn.split(separator: ".").first.map(String.init) ?? ""
         return name.isEmpty ? "Dieses Gerät" : name
@@ -495,6 +505,12 @@ struct ConnectionCard: View {
                     .labelsHidden()
                     .tint(.accentColor)
                     .disabled(viewModel.buttonLock || isTransitioning)
+            }
+
+            if let hint = onDemandHint {
+                Label(hint, systemImage: "bolt.horizontal.circle")
+                    .font(.footnote)
+                    .foregroundColor(Color("TextSecondary"))
             }
 
             if viewModel.vpnDisplayState == .connected {
@@ -729,6 +745,166 @@ struct PeerRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+
+// MARK: - Netzvogel: Ressourcen
+
+/// Netzwerke und Domain-Ressourcen im Stil der Startseite, je mit Schalter.
+struct NetzvogelResourcesView: View {
+    @EnvironmentObject var viewModel: ViewModel
+    @ObservedObject var routeViewModel: RoutesViewModel
+    @State private var searchText = ""
+
+    private func matches(_ route: RoutesSelectionInfo) -> Bool {
+        let q = searchText.lowercased()
+        guard !q.isEmpty else { return true }
+        if route.name.lowercased().contains(q) { return true }
+        if (route.network ?? "").lowercased().contains(q) { return true }
+        return (route.domains ?? []).contains { $0.domain.lowercased().contains(q) }
+    }
+
+    private var networkRoutes: [RoutesSelectionInfo] {
+        routeViewModel.resourceRouteInfo
+            .filter { ($0.domains ?? []).isEmpty && matches($0) }
+            .sorted { $0.name.lowercased() < $1.name.lowercased() }
+    }
+
+    private var domainRoutes: [RoutesSelectionInfo] {
+        routeViewModel.resourceRouteInfo
+            .filter { !($0.domains ?? []).isEmpty && matches($0) }
+            .sorted { $0.name.lowercased() < $1.name.lowercased() }
+    }
+
+    var body: some View {
+        List {
+            if viewModel.mdmRestrictions.mdm.disableClientRoutes {
+                Section {
+                    Label("Netzwerk-Routen werden von deiner Organisation verwaltet", systemImage: "lock.fill")
+                        .foregroundColor(Color("TextSecondary"))
+                }
+            } else if viewModel.vpnDisplayState != .connected {
+                Section {
+                    Text("Verbinde dich, um deine Netzwerke zu sehen")
+                        .foregroundColor(Color("TextSecondary"))
+                }
+            } else if routeViewModel.resourceRouteInfo.isEmpty {
+                Section {
+                    Text("Keine Netzwerke oder Ressourcen freigegeben")
+                        .foregroundColor(Color("TextSecondary"))
+                }
+            } else {
+                if !networkRoutes.isEmpty {
+                    Section {
+                        ForEach(networkRoutes) { route in
+                            ResourceRow(route: route, routeViewModel: routeViewModel)
+                        }
+                    } header: {
+                        Text("Netzwerke")
+                    }
+                }
+                if !domainRoutes.isEmpty {
+                    Section {
+                        ForEach(domainRoutes) { route in
+                            ResourceRow(route: route, routeViewModel: routeViewModel)
+                        }
+                    } header: {
+                        Text("Domains")
+                    }
+                }
+                if networkRoutes.isEmpty && domainRoutes.isEmpty {
+                    Section {
+                        Text("Kein Treffer").foregroundColor(Color("TextSecondary"))
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Netzwerke suchen")
+        .refreshable { routeViewModel.getRoutes() }
+        .navigationTitle("Netzwerke & Ressourcen")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Menu {
+                    Button { routeViewModel.selectAllRoutes(); refreshSoon() } label: {
+                        Label("Alle ein", systemImage: "checkmark.circle")
+                    }
+                    Button { routeViewModel.deselectAllRoutes(); refreshSoon() } label: {
+                        Label("Alle aus", systemImage: "xmark.circle")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .disabled(viewModel.vpnDisplayState != .connected || routeViewModel.resourceRouteInfo.isEmpty)
+            }
+        }
+        .onAppear {
+            viewModel.refreshMDMRestrictions()
+            routeViewModel.getRoutes()
+        }
+    }
+
+    private func refreshSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { routeViewModel.getRoutes() }
+    }
+}
+
+struct ResourceRow: View {
+    @ObservedObject var route: RoutesSelectionInfo
+    @ObservedObject var routeViewModel: RoutesViewModel
+
+    private var detail: String {
+        if let domains = route.domains, !domains.isEmpty {
+            return domains.map(\.domain).joined(separator: ", ")
+        }
+        return (route.network ?? "").replacingOccurrences(of: ",", with: ", ")
+    }
+
+    private var statusColor: Color {
+        guard route.selected else { return Color("TextSecondary").opacity(0.4) }
+        return route.status == "Connected" ? .netzvogelOnline : .netzvogelPending
+    }
+
+    private var isOn: Binding<Bool> {
+        Binding(
+            get: { route.selected },
+            set: { on in
+                if on { routeViewModel.selectRoute(route: route) } else { routeViewModel.deselectRoute(route: route) }
+            }
+        )
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle()
+                .fill(statusColor)
+                .frame(width: 10, height: 10)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(route.name)
+                    .foregroundColor(Color("TextPrimary"))
+                    .lineLimit(1)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(Color("TextSecondary"))
+                        .lineLimit(2)
+                }
+            }
+            Spacer()
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .tint(.accentColor)
+        }
+        .padding(.vertical, 2)
+        .contextMenu {
+            if !detail.isEmpty {
+                Button { UIPasteboard.general.string = detail } label: {
+                    Label("Kopieren", systemImage: "doc.on.doc")
+                }
+            }
+        }
     }
 }
 

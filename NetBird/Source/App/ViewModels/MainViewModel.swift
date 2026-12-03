@@ -498,9 +498,14 @@ class ViewModel: ObservableObject {
         }
 
         #if os(iOS)
-        // Warn user that On Demand will reconnect if rules match
-        if connectOnDemand && onDemandRulesAllowConnect() {
-            showOnDemandDisconnectAlert = true
+        // Netzvogel: keine Rückfrage beim Trennen.
+        // - Domain-Modus: einfach trennen, die Regeln bleiben aktiv und verbinden beim
+        //   nächsten Aufruf einer Heimnetz-Domain wieder.
+        // - WLAN/Mobilfunk: VPN bei Bedarf nur pausieren (Regeln im Manager aus, die
+        //   gespeicherte Einstellung bleibt an). Beim nächsten Verbinden re-armt
+        //   rearmOnDemandIfNeeded() die Regeln automatisch.
+        if connectOnDemand && !(onDemandDomainMode && !onDemandDomains.isEmpty) {
+            pauseOnDemandAndClose()
             return
         }
         #else
@@ -565,6 +570,33 @@ class ViewModel: ObservableObject {
     /// is still in force just has the system bring it back, which reads as a failed
     /// disconnect. If the manager refuses the change, the tunnel is left up rather than
     /// dropped into an immediate reconnect.
+    #if os(iOS)
+    /// Netzvogel: true, solange VPN bei Bedarf eingeschaltet, aber durch manuelles Trennen pausiert ist.
+    var isOnDemandPaused: Bool {
+        connectOnDemand
+            && !(onDemandDomainMode && !onDemandDomains.isEmpty)
+            && !networkExtensionAdapter.isOnDemandEnabled
+            && vpnDisplayState == .disconnected
+    }
+
+    /// Netzvogel: Regeln im Manager abschalten (Einstellung bleibt gespeichert) und trennen.
+    private func pauseOnDemandAndClose() {
+        AppLogger.shared.log("Trennen: VPN bei Bedarf wird bis zum nächsten Verbinden pausiert")
+        networkExtensionAdapter.setOnDemandEnabled(false) { [weak self] update in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if case .failed(let error) = update {
+                    AppLogger.shared.log("Pausieren von VPN bei Bedarf fehlgeschlagen: \(error?.localizedDescription ?? "?") – frage wie im Original nach")
+                    self.showOnDemandDisconnectAlert = true
+                    return
+                }
+                self.objectWillChange.send()
+                self.performClose()
+            }
+        }
+    }
+    #endif
+
     func closeWithOnDemandDisabled() {
         setConnectOnDemand(isEnabled: false) { [weak self] inForce in
             guard inForce else {
